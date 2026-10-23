@@ -24,6 +24,7 @@ EXPECTED = {
                           ("viq", "r2", "mean", -0.652), ("viq", "r2", "sd_sample", 0.507),
                           ("piq", "r2", "mean", -0.559), ("piq", "r2", "sd_sample", 0.444),
                           ("fiq", "pearson_r", "mean", 0.151)],
+    "A6_logistic_abide_dx_loso": [("dx_autism", "auc", "mean", 0.687), ("dx_autism", "auc", "sd_sample", 0.110)],
 }
 
 failures = 0

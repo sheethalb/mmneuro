@@ -17,12 +17,14 @@ import pandas as pd
 
 import mm_neuro.datasets.manifest  # noqa: F401  (registers parts)
 import mm_neuro.harmonizers.base  # noqa: F401
+import mm_neuro.models.linear  # noqa: F401
 import mm_neuro.models.literature  # noqa: F401
 import mm_neuro.protocols.standard  # noqa: F401
+import mm_neuro.tasks.classification  # noqa: F401
 import mm_neuro.tasks.regression  # noqa: F401
 from mm_neuro import stats
 from mm_neuro.config import load_config
-from mm_neuro.registry import build
+from mm_neuro.registry import build, get
 from mm_neuro.writers import git_commit, write_outputs
 
 # Stats that can be listed in a config's `stats:`; each takes pooled (y_true, y_pred) for one target.
@@ -85,7 +87,8 @@ def summarize(per_group, predictions, stat_names):
             gl = g if level is None else g[g["level"] == level]
             out["all" if level is None else str(level)] = {
                 m: {"mean": float(gl[m].mean()), "sd_pop": float(gl[m].std(ddof=0)),
-                    "sd_sample": float(gl[m].std(ddof=1)) if len(gl) > 1 else None, "n_groups": len(gl)}
+                    "sd_sample": float(gl[m].std(ddof=1)) if gl[m].count() > 1 else None,
+                    "n_groups": int(gl[m].count())}
                 for m in metric_cols}
         pt = predictions[predictions["target"] == target]
         for name in stat_names:
@@ -103,6 +106,10 @@ def run(config_path):
     dataset = build("dataset", cfg["dataset"])
     task = build("task", cfg["task"])
     protocol = build("protocol", cfg["protocol"])
+    model_cls = get("model", cfg["model"]["type"])
+    if task.name not in model_cls.supported_tasks:
+        raise ValueError(f"model {cfg['model']['type']!r} supports {model_cls.supported_tasks}, "
+                         f"not task {task.name!r}")
     predictions = predict_all(cfg, dataset, task, protocol, log)
     per_group = score(predictions, task)
     summary = {"targets": summarize(per_group, predictions, cfg["stats"]),

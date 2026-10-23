@@ -1,0 +1,5 @@
+dataset:  {file: configs/datasets/abide.yaml, order_by_table: true}  # match abide_loso.py's row order
+model:    {type: logistic}
+task:     {type: classification, targets: [dx_autism]}
+protocol: {type: loso, group_column: site_batch, min_group_n: 15, stratify_val: true}
+output_dir: work_dirs/anchors/A6_logistic_abide_dx_loso

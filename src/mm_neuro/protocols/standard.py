@@ -53,13 +53,15 @@ class LeaveOneOut(Protocol):
 @register("protocol", "loso")
 class LeaveOneSiteOut(Protocol):
     """Hold out each site with at least `min_group_n` subjects (after dropping subjects missing
-    the targets); a random `val_frac` of the remaining sites' subjects is the validation set."""
+    the targets); a random `val_frac` of the remaining sites' subjects is the validation set,
+    stratified by the (single) target when `stratify_val` is true (for classification)."""
 
-    def __init__(self, group_column, min_group_n=15, val_frac=0.2, seed=42):
+    def __init__(self, group_column, min_group_n=15, val_frac=0.2, seed=42, stratify_val=False):
         self.group_column = group_column
         self.min_group_n = min_group_n
         self.val_frac = val_frac
         self.seed = seed
+        self.stratify_val = stratify_val
 
     def splits(self, dataset, targets):
         data = dataset.load(targets, columns=[self.group_column])
@@ -68,7 +70,11 @@ class LeaveOneSiteOut(Protocol):
         for site in sorted(g for g, n in counts.items() if n >= self.min_group_n):
             te = np.where(groups == site)[0]
             rest = np.where(groups != site)[0]
-            tr, va = train_test_split(rest, test_size=self.val_frac, random_state=self.seed)
+            strat = data.Y[rest, 0] if self.stratify_val else None
+            try:
+                tr, va = train_test_split(rest, test_size=self.val_frac, random_state=self.seed, stratify=strat)
+            except ValueError:  # a class too small to stratify: fall back to a plain random split
+                tr, va = train_test_split(rest, test_size=self.val_frac, random_state=self.seed)
             yield data, Split(name=str(site), group=str(site), train=tr, val=va, test=te)
 
 
