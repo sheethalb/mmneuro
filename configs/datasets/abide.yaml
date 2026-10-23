@@ -1,0 +1,10 @@
+# ABIDE-I, DeepPrep, Schaefer-200 FC (unharmonized). Manifest paths are absolute.
+type: manifest
+name: abide
+path_root: /home/woody/iwi5/iwi5145h/MRI/rsfmri
+features_manifest: data/features_manifest_deepprep_abide.csv
+tables: [data/abide_manifest.csv]
+id_column: subject_id
+feature_column: fc_path
+edge_mask: dropped_parcels
+exclude_column: excluded_qc

@@ -1,0 +1,18 @@
+#!/bin/bash
+#SBATCH --job-name=mmn_anchors
+#SBATCH --partition=a100mig
+#SBATCH --gres=gpu:a100small:1
+#SBATCH --cpus-per-task=8
+#SBATCH --time=06:00:00
+#SBATCH --output=/home/woody/iwi5/iwi5145h/MRI/mm-neuro/work_dirs/_jobs/anchors_%j.out
+# Reproduce the paper's anchor numbers with mm-neuro, then compare. CPU only (no GPU code);
+# Alex's CPU partition still requires a typed GPU token.
+set -u
+cd /home/woody/iwi5/iwi5145h/MRI/mm-neuro
+PY=/home/woody/iwi5/iwi5145h/software/private/conda/envs/mri/bin/python
+$PY tools/make_adni_adas11_targets.py
+for c in configs/anchors/*.yaml; do
+  echo "=== $c"; $PY -m mm_neuro.runner "$c" 2>&1 | grep -v " train=" || echo "RUN FAILED: $c"
+done
+echo "=== unit tests"; $PY -m pytest -q -p no:cacheprovider
+echo "=== anchor comparison"; $PY tools/check_anchors.py

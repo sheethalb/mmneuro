@@ -1,0 +1,130 @@
+"""k-fold, leave-one-out, leave-one-site-out and power-curve protocols.
+
+Each reproduces its rsfmri fc_repro_harness / sota counterpart: the same subject sets, split
+assignment, validation selection and random seeds.
+"""
+
+import numpy as np
+import pandas as pd
+from sklearn.model_selection import KFold as SKKFold
+from sklearn.model_selection import train_test_split
+
+from mm_neuro.protocols.base import Protocol, Split
+from mm_neuro.registry import register
+
+
+@register("protocol", "kfold")
+class KFold(Protocol):
+    """Versioned split files, one per fold, with a train/val/test label per subject.
+    `splits`: path with `{fold}`; `folds`: fold indices. Subjects absent from a split file are
+    left out of that fold. The dataset is reloaded per fold when its features differ by fold."""
+
+    def __init__(self, splits, folds=(0, 1, 2, 3, 4), split_column="split"):
+        self.splits_template = splits
+        self.folds = list(folds)
+        self.split_column = split_column
+
+    def splits(self, dataset, targets):
+        cached = None
+        per_fold = "{fold}" in getattr(dataset, "features_manifest", "")
+        for k in self.folds:
+            data = dataset.load(targets, fold=k) if per_fold or cached is None else cached
+            cached = data
+            sp = pd.read_csv(dataset.resolve(self.splits_template.format(fold=k)))
+            label = dict(zip(sp[dataset.id_column], sp[self.split_column]))
+            lab = np.array([label.get(i) for i in data.ids], dtype=object)
+            idx = {s: np.where(lab == s)[0] for s in ("train", "val", "test")}
+            yield data, Split(name=f"fold{k}", group=f"fold{k}", train=idx["train"],
+                              val=idx["val"] if len(idx["val"]) else None, test=idx["test"])
+
+
+@register("protocol", "loocv")
+class LeaveOneOut(Protocol):
+    """True leave-one-out over every loaded subject; predictions are pooled into one group."""
+
+    def splits(self, dataset, targets):
+        data = dataset.load(targets)
+        all_idx = np.arange(len(data.ids))
+        for i in all_idx:
+            yield data, Split(name=f"loo{i}", group="all", train=np.delete(all_idx, i), val=None,
+                              test=np.array([i]))
+
+
+@register("protocol", "loso")
+class LeaveOneSiteOut(Protocol):
+    """Hold out each site with at least `min_group_n` subjects (after dropping subjects missing
+    the targets); a random `val_frac` of the remaining sites' subjects is the validation set."""
+
+    def __init__(self, group_column, min_group_n=15, val_frac=0.2, seed=42):
+        self.group_column = group_column
+        self.min_group_n = min_group_n
+        self.val_frac = val_frac
+        self.seed = seed
+
+    def splits(self, dataset, targets):
+        data = dataset.load(targets, columns=[self.group_column])
+        groups = data.meta[self.group_column].to_numpy()
+        counts = {g: int((groups == g).sum()) for g in np.unique(groups)}
+        for site in sorted(g for g, n in counts.items() if n >= self.min_group_n):
+            te = np.where(groups == site)[0]
+            rest = np.where(groups != site)[0]
+            tr, va = train_test_split(rest, test_size=self.val_frac, random_state=self.seed)
+            yield data, Split(name=str(site), group=str(site), train=tr, val=va, test=te)
+
+
+def stratified_subsample(labels, target_n, seed=0):
+    """Draw about target_n subjects keeping label proportions (copied from rsfmri
+    fc_repro_harness/eval/power_curve.py, same rng calls and rounding)."""
+    rng = np.random.default_rng(seed)
+    idx_all = np.arange(len(labels))
+    chosen = []
+    for lab in np.unique(labels):
+        idx_lab = idx_all[labels == lab]
+        n_lab = max(1, round(len(idx_lab) / len(labels) * target_n))
+        chosen.extend(rng.choice(idx_lab, size=min(n_lab, len(idx_lab)), replace=False))
+    return np.array(sorted(chosen))
+
+
+@register("protocol", "power_curve")
+class PowerCurve(Protocol):
+    """Sample-size sweep: for each N, several stratified draws, each evaluated by leave-one-out
+    (N <= loocv_max_n) or shuffled k-fold, with fewer draws as N grows (rsfmri
+    fc_repro_harness/eval/power_curve.py's compute-budget policy). Groups are (N, draw); `level`
+    is N."""
+
+    def __init__(self, n_list, stratify_column="diagnosis", n_bootstrap_max=20, n_bootstrap_min=3,
+                 loocv_max_n=150, kfold_k=5, base_seed=0):
+        self.n_list = list(n_list)
+        self.stratify_column = stratify_column
+        self.n_bootstrap_max = n_bootstrap_max
+        self.n_bootstrap_min = n_bootstrap_min
+        self.loocv_max_n = loocv_max_n
+        self.kfold_k = kfold_k
+        self.base_seed = base_seed
+
+    def n_draws_for(self, n):
+        if n <= 100:
+            return self.n_bootstrap_max
+        if n <= 300:
+            return max(self.n_bootstrap_min, self.n_bootstrap_max // 2)
+        if n <= 600:
+            return max(self.n_bootstrap_min, self.n_bootstrap_max // 4)
+        return self.n_bootstrap_min
+
+    def splits(self, dataset, targets):
+        data = dataset.load(targets, columns=[self.stratify_column])
+        labels = data.meta[self.stratify_column].to_numpy()
+        for n in self.n_list:
+            for d in range(self.n_draws_for(n)):
+                seed = self.base_seed * 1000 + d
+                idx = stratified_subsample(labels, n, seed=seed)
+                group = f"N{n}_draw{d}"
+                if n <= self.loocv_max_n:
+                    for i in range(len(idx)):
+                        yield data, Split(name=f"{group}_loo{i}", group=group,
+                                          train=np.delete(idx, i), val=None, test=idx[i:i + 1], level=n)
+                else:
+                    kf = SKKFold(n_splits=min(self.kfold_k, len(idx)), shuffle=True, random_state=seed)
+                    for f, (tr, te) in enumerate(kf.split(idx)):
+                        yield data, Split(name=f"{group}_fold{f}", group=group, train=idx[tr],
+                                          val=None, test=idx[te], level=n)

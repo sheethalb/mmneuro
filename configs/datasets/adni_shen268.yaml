@@ -1,0 +1,12 @@
+# ADNI, Shen-268 FC (unharmonized), full-coverage subjects only, ADAS-11 target table made by
+# tools/make_adni_adas11_targets.py. Used by the faithful Lin et al. 2018 CPM reproduction.
+type: manifest
+name: adni_shen268
+path_root: /home/woody/iwi5/iwi5145h/MRI/rsfmri
+features_manifest: data/features_manifest_shen268.csv
+tables: [/home/woody/iwi5/iwi5145h/MRI/mm-neuro/data/targets/adni_adas11.csv]
+id_column: subject_id
+feature_column: fc_path
+edge_mask: dropped_parcels
+exclude_column: excluded_qc
+full_coverage_n_rois: 268

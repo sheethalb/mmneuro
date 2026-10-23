@@ -1,0 +1,11 @@
+# ADNI, full cohort (CN/MCI/Dementia), Schaefer-200 FC, fold-wise ComBat-harmonized features
+# built by rsfmri/scripts/apply_combat.py. Paths in the manifests are relative to path_root.
+type: manifest
+name: adni_full
+path_root: /home/woody/iwi5/iwi5145h/MRI/rsfmri
+features_manifest: data/features_manifest_combat_fold{fold}.csv
+tables: [/home/vault/iwi5/iwi5145h/ADNI/mri_rsfmri_multimodal/manifest.csv]
+id_column: subject_id
+feature_column: fc_path
+edge_mask: dropped_parcels
+exclude_column: excluded_qc

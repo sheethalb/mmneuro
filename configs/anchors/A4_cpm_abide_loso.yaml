@@ -1,0 +1,5 @@
+dataset:  {file: configs/datasets/abide.yaml}
+model:    {type: cpm}
+task:     {type: regression, targets: [fiq, viq, piq], joint_targets: false}
+protocol: {type: loso, group_column: site_batch, min_group_n: 15}
+output_dir: work_dirs/anchors/A4_cpm_abide_loso
