@@ -1,0 +1,5 @@
+dataset:  {file: configs/datasets/adni_full.yaml, features_manifest: "data/features_manifest_accordance.csv", feature_column: acc_path}
+model:    {type: plsr}
+task:     {type: regression, targets: [mmse_mmscore, adas_total13]}
+protocol: {type: kfold, splits: "splits/split_cv_tr3only_fold{fold}.csv"}
+output_dir: work_dirs/paper/tr/tr3only_plsr_accordance

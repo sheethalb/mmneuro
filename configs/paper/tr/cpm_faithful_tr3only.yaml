@@ -1,0 +1,5 @@
+dataset:  {file: configs/datasets/adni_shen268.yaml, features_manifest: study9/features_manifest_shen268_tr3only.csv}
+model:    {type: cpm_faithful, network: positive}
+task:     {type: regression, targets: [adas11]}
+protocol: {type: loocv}
+output_dir: work_dirs/paper/tr/cpm_faithful_tr3only

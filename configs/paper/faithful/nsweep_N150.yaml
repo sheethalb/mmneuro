@@ -1,0 +1,6 @@
+dataset:  {file: configs/datasets/adni_shen268.yaml}
+model:    {type: cpm_faithful, network: positive}
+task:     {type: regression, targets: [adas11]}
+protocol: {type: power_curve, n_list: [150], stratify_column: diagnosis, n_bootstrap_max: 500,
+           n_bootstrap_min: 500, loocv_max_n: 0, kfold_k: 5, base_seed: 0}
+output_dir: work_dirs/paper/faithful/nsweep_N150

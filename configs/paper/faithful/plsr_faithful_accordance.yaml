@@ -1,0 +1,6 @@
+dataset:  {file: configs/datasets/adni_full.yaml, features_manifest: data/features_manifest_accordance_faithful.csv,
+           feature_column: acc_path, edge_mask: none}
+model:    {type: plsr_faithful, n_components: 5}
+task:     {type: regression, targets: [adas_total13]}
+protocol: {type: loocv}
+output_dir: work_dirs/paper/faithful/plsr_faithful_accordance

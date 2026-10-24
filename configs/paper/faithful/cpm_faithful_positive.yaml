@@ -1,0 +1,5 @@
+dataset:  {file: configs/datasets/adni_shen268.yaml}
+model:    {type: cpm_faithful, network: positive}
+task:     {type: regression, targets: [adas11]}
+protocol: {type: loocv}
+output_dir: work_dirs/paper/faithful/cpm_faithful_positive

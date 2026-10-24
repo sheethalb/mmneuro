@@ -108,5 +108,97 @@ for group in groups:
                 n_ok += check(f"{run} {t} inference {name}", got, want)
         print(f"{'ok  ' if n_ok == n else 'FAIL'} {group}/{run:28s} {n_ok}/{n} inference values match "
               f"<- rsfmri results/main_table_inference.csv [{label}]")
+
+
+def per_group(group, run):
+    path = os.path.join(ROOT, "work_dirs/paper", group, run, "per_group_metrics.csv")
+    return pd.read_csv(path) if os.path.exists(path) else None
+
+
+def report(group, run, n_ok, n, source):
+    print(f"{'ok  ' if n_ok == n else 'FAIL'} {group}/{run:28s} {n_ok}/{n} checks  <- rsfmri {source}")
+
+
+def missing(group, run):
+    global fails
+    print(f"MISSING {group}/{run}")
+    fails += 1
+
+
+if "faithful" in groups:
+    g = "faithful"
+    # pooled leave-one-out reproductions: one group 'all'
+    for run, path, key in (("cpm_faithful_positive", "sota/runs_faithful/cpm_full/test_metrics.json", "positive_network"),
+                           ("cpm_faithful_negative", "sota/runs_faithful/cpm_full/test_metrics.json", "negative_network"),
+                           ("plsr_faithful_accordance", "sota/runs_faithful/plsr_full/accordance/test_metrics.json", None),
+                           ("plsr_faithful_discordance", "sota/runs_faithful/plsr_full/discordance/test_metrics.json", None)):
+        pg = per_group(g, run)
+        if pg is None:
+            missing(g, run); continue
+        st = json.load(open(os.path.join(R, path)))
+        st = st[key] if key else st
+        row = pg.iloc[0]
+        n_ok = sum(check(f"{run} {m}", float(row[mine]), st[m]) for m, mine in
+                   (("spearman_rho", "spearman_r"), ("pearson_r", "pearson_r"), ("r2", "r2"), ("n", "n")))
+        report(g, run, n_ok, 4, path)
+    # N-sweep: every one of the 500 draws per N
+    for n_sub in (30, 45, 59, 100, 150, 200, 300, 400, 600, 770):
+        run = f"nsweep_N{n_sub:03d}"
+        pg = per_group(g, run)
+        if pg is None:
+            missing(g, run); continue
+        st = json.load(open(os.path.join(R, f"results/power_sweep/cpm_faithful_N{n_sub:03d}.json")))
+        mine = pg.set_index("group")["spearman_r"]
+        vals = [float(mine[f"N{n_sub}_draw{d}"]) for d in range(len(st["values"]))]
+        n_ok = sum(check(f"{run} draw{d}", v, w) for d, (v, w) in enumerate(zip(vals, st["values"])))
+        n_ok += check(f"{run} mean", float(np.mean(vals)), st["mean"]) + check(f"{run} sd", float(np.std(vals)), st["sd"])
+        n_ok += check(f"{run} pct2.5", float(np.percentile(vals, 2.5)), st["pct2_5"])
+        n_ok += check(f"{run} P(>=0.49)", float(np.mean(np.array(vals) >= 0.49)), st["p_ge_claimed"])
+        report(g, run, n_ok, len(vals) + 4, f"results/power_sweep/cpm_faithful_N{n_sub:03d}.json")
+    # N=59 leave-one-out replication draws (draws 0-4 are the published five-draw ablation)
+    rec = json.load(open(os.path.join(R, "results/replication_draws/cpm_faithful_draws_000.json")))["records"]
+    for net, key in (("positive", "spearman_rho_pos"), ("negative", "spearman_rho_neg")):
+        run = f"replication_N059_{net}"
+        pg = per_group(g, run)
+        if pg is None:
+            missing(g, run); continue
+        mine = pg.set_index("group")["spearman_r"]
+        n_ok = sum(check(f"{run} draw{r['seed']}", float(mine[f"N59_draw{r['seed']}"]), r[key]) for r in rec)
+        abl = ["cpm_ablation_n59"] + [f"cpm_ablation_n59_seed{i}" for i in range(1, 5)]
+        for d, dname in enumerate(abl):
+            st = json.load(open(os.path.join(R, "sota/runs_faithful", dname, "test_metrics.json")))
+            n_ok += check(f"{run} published ablation {dname}", float(mine[f"N59_draw{d}"]),
+                          st[f"{net}_network"]["spearman_rho"])
+        report(g, run, n_ok, len(rec) + 5, "results/replication_draws/cpm_faithful_draws_000.json + 5 ablation runs")
+
+if "tr" in groups:
+    g = "tr"
+    for tag in ("tr3only", "tr0607only", "tr3only_duration290s", "tr0607only_duration290s", "trslow", "trfast"):
+        csv = pd.read_csv(os.path.join(R, f"study9/runs/harness_methods_{tag}.csv"))
+        for method in csv.method.unique():
+            run = f"{tag}_{method}"
+            pg = per_group(g, run)
+            if pg is None:
+                missing(g, run); continue
+            n_ok = n = 0
+            for t in TARGETS:
+                row = csv[(csv.method == method) & (csv.target == t)].iloc[0]
+                sub = pg[pg.target == t]
+                for col, m, f in (("r2_mean", "r2", np.mean), ("r2_sd", "r2", np.std),
+                                  ("pearson_mean", "pearson_r", np.mean), ("pearson_sd", "pearson_r", np.std)):
+                    n += 1
+                    n_ok += check(f"{run} {t} {col}", float(f(sub[m])), float(row[col]))
+            report(g, run, n_ok, n, f"study9/runs/harness_methods_{tag}.csv [{method}]")
+    for tag in ("tr3only", "trslow", "trfast"):
+        run = f"cpm_faithful_{tag}"
+        pg = per_group(g, run)
+        if pg is None:
+            missing(g, run); continue
+        st = json.load(open(os.path.join(R, f"study9/runs/cpm_faithful_{tag}/test_metrics.json")))["positive_network"]
+        row = pg.iloc[0]
+        n_ok = sum(check(f"{run} {m}", float(row[mine]), st[m]) for m, mine in
+                   (("spearman_rho", "spearman_r"), ("r2", "r2"), ("n", "n")))
+        report(g, run, n_ok, 3, f"study9/runs/cpm_faithful_{tag}/test_metrics.json")
+
 print(f"\n{checks - fails}/{checks} checks passed, {fails} failure(s)")
 sys.exit(1 if fails else 0)
