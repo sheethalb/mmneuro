@@ -6,4 +6,5 @@ protocol: {type: loso, group_column: site_batch, min_group_n: 15, stratify_val: 
 stratify:
   - {column: sex, names: {1: male, 2: female}}
   - {column: age, bins: [0, 12, 18, 30, 60], labels: [child, adolescent, young_adult, adult]}
+figures: [group_metrics, pred_vs_true, strata]
 output_dir: work_dirs/examples/abide_dx_loso_stratified

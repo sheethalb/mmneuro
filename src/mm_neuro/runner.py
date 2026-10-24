@@ -30,6 +30,7 @@ import mm_neuro.tasks.classification  # noqa: F401
 import mm_neuro.tasks.regression  # noqa: F401
 from mm_neuro import stats
 from mm_neuro.config import load_config
+from mm_neuro.figures import FIGURES
 from mm_neuro.registry import build, get
 from mm_neuro.stratify import stratify_all
 from mm_neuro.writers import git_commit, write_outputs
@@ -151,6 +152,10 @@ def summarize(per_group, predictions, stat_names):
 
 def run(config_path):
     cfg = load_config(config_path)
+    for kind, names, known in (("figure", cfg["figures"], FIGURES), ("stat", cfg["stats"], STATS)):
+        unknown = [n for n in names if n not in known]
+        if unknown:
+            raise ValueError(f"unknown {kind}(s) {unknown}; available: {sorted(known)}")
     log = setup_logging(cfg["log_dir"])
     log.info(f"config {config_path} -> {cfg['output_dir']}")
     np.random.seed(cfg["seed"])
@@ -172,6 +177,10 @@ def run(config_path):
         summary["strata"] = [{k: r[k] for k in ("by", "target", "stratum", "n", "too_small", pm) if k in r}
                              for r in stratified.to_dict("records")]
     write_outputs(cfg, predictions, per_group, summary, cfg["output_dir"], stratified=stratified)
+    outputs = {"predictions": predictions, "per_group": per_group, "stratified": stratified}
+    for name in cfg["figures"]:
+        for path in FIGURES[name](outputs, task, cfg["fig_dir"]):
+            log.info(f"figure {path}")
     for target, s in summary["targets"].items():
         for level, m in s.items():
             if level != "stats":

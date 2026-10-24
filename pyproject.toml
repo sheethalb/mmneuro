@@ -7,12 +7,14 @@ name = "mm-neuro"
 version = "0.1.0"
 description = "Lightweight, config-driven evaluation harness for neuroimaging phenotype prediction"
 requires-python = ">=3.10"
-dependencies = ["numpy", "pandas", "scipy", "scikit-learn", "pyyaml"]
+dependencies = ["numpy", "pandas", "scipy", "scikit-learn", "pyyaml", "matplotlib"]
+
+[project.scripts]
+mm-neuro = "mm_neuro.cli:main"
 
 [project.optional-dependencies]
 combat = ["neuroCombat"]
 graph = ["networkx"]
-figures = ["matplotlib"]
 test = ["pytest"]
 
 [tool.setuptools.packages.find]
