@@ -1,7 +1,8 @@
 """Load and validate one experiment config (plain YAML, no inheritance).
 
 Required sections: dataset, model, task, protocol, output_dir.
-Optional: harmonizer (default none), features (default []), stats, figures, log_dir, fig_dir, seed.
+Optional: harmonizer (default none), features (default []), stratify (default []), stats,
+figures, log_dir, fig_dir, seed.
 
 `dataset.file` may point to a separate dataset YAML; its keys are merged under the inline ones
 (inline keys win). Relative paths in a config (`dataset.file`, `output_dir`, `log_dir`, `fig_dir`)
@@ -46,6 +47,10 @@ def load_config(path):
 
     cfg.setdefault("harmonizer", {"type": "none"})
     cfg.setdefault("features", [])
+    cfg.setdefault("stratify", [])
+    for spec in cfg["stratify"]:
+        if not isinstance(spec, dict) or "column" not in spec:
+            raise ValueError(f"{path}: each stratify entry needs a 'column', got {spec!r}")
     cfg.setdefault("stats", [])
     cfg.setdefault("figures", [])
     cfg.setdefault("seed", 0)

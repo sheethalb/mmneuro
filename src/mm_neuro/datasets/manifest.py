@@ -46,7 +46,8 @@ class ManifestDataset(Dataset):
     """
     features_manifest: CSV path; may contain `{fold}` for per-fold feature files.
     tables: further CSVs merged on `id_column` (targets, site, diagnosis, ...). Only tables that
-        contribute a needed column are merged.
+        contribute a needed column are merged: inner join if they supply a target (subjects need
+        it), left join otherwise (covariates never drop subjects).
     path_root: base folder for relative paths (manifests and the per-subject files they list).
     feature_column: manifest column holding each subject's .npy path.
     edge_mask: "dropped_parcels" (zero edges touching a dropped parcel, using the manifest's
@@ -54,6 +55,8 @@ class ManifestDataset(Dataset):
     exclude_column: boolean manifest column of subjects to drop (skipped if absent).
     full_coverage_n_rois: if set, keep only subjects with `n_parcels_present` equal to it.
     meta_columns: extra per-subject columns to carry into `Data.meta`.
+    derive: new columns extracted from an existing one by regex (first capture group), e.g.
+        {site: {from: subject_id, regex: "^(\\d+)_S_"}} for ADNI's site prefix.
     order_by_table: order subjects as the first table lists them instead of as the features
         manifest does. Row order matters only for seeded random splits (e.g. LOSO's validation
         draw); rsfmri scripts/abide_loso.py ordered by the phenotype table.
@@ -61,7 +64,7 @@ class ManifestDataset(Dataset):
 
     def __init__(self, features_manifest, tables=(), path_root=None, id_column="subject_id",
                  feature_column="fc_path", edge_mask="dropped_parcels", exclude_column="excluded_qc",
-                 full_coverage_n_rois=None, meta_columns=(), order_by_table=False, name=None):
+                 full_coverage_n_rois=None, meta_columns=(), derive=None, order_by_table=False, name=None):
         if edge_mask not in ("dropped_parcels", "none"):
             raise ValueError(f"edge_mask must be 'dropped_parcels' or 'none', got {edge_mask!r}")
         self.features_manifest = features_manifest
@@ -73,6 +76,7 @@ class ManifestDataset(Dataset):
         self.exclude_column = exclude_column
         self.full_coverage_n_rois = full_coverage_n_rois
         self.meta_columns = list(meta_columns)
+        self.derive = dict(derive or {})
         self.order_by_table = order_by_table
         self.name = name
 
@@ -93,17 +97,24 @@ class ManifestDataset(Dataset):
 
     def load(self, targets, fold=None, columns=()):
         df = self.table(fold)
-        needed = [c for c in dict.fromkeys([*targets, *self.meta_columns, *columns]) if c not in df.columns]
+        wanted = list(dict.fromkeys([*targets, *self.meta_columns, *columns]))
+        sources = [d["from"] for d in self.derive.values()]
+        needed = [c for c in dict.fromkeys([*wanted, *sources]) if c not in df.columns and c not in self.derive]
         for t in self.tables:
             if not needed:
                 break
             tab = pd.read_csv(self.resolve(t))
             cols = [c for c in needed if c in tab.columns]
             if cols:
-                df = df.merge(tab[[self.id_column, *cols]], on=self.id_column, how="inner")
+                # a table supplying a target restricts to its subjects; one supplying only other
+                # columns (covariates, strata) must not drop anyone
+                how = "inner" if any(c in targets for c in cols) else "left"
+                df = df.merge(tab[[self.id_column, *cols]], on=self.id_column, how=how)
                 needed = [c for c in needed if c not in cols]
         if needed:
             raise KeyError(f"columns {needed} not found in the features manifest or any table")
+        for name, d in self.derive.items():
+            df[name] = df[d["from"]].astype(str).str.extract(d["regex"], expand=False)
         if self.order_by_table:
             first = pd.read_csv(self.resolve(self.tables[0]), usecols=[self.id_column])[self.id_column]
             rank = {sid: i for i, sid in enumerate(first)}

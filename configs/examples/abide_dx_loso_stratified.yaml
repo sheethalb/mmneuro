@@ -1,0 +1,9 @@
+# ABIDE autism-vs-control, leave-one-site-out (= anchor A6), with results stratified by sex and age.
+dataset:  {file: configs/datasets/abide.yaml, order_by_table: true}
+model:    {type: logistic}
+task:     {type: classification, targets: [dx_autism]}
+protocol: {type: loso, group_column: site_batch, min_group_n: 15, stratify_val: true}
+stratify:
+  - {column: sex, names: {1: male, 2: female}}
+  - {column: age, bins: [0, 12, 18, 30, 60], labels: [child, adolescent, young_adult, adult]}
+output_dir: work_dirs/examples/abide_dx_loso_stratified

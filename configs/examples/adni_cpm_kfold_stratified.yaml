@@ -1,0 +1,12 @@
+# ADNI CPM 5-fold (= anchor A1), with results stratified by diagnosis, site, age, sex and field strength.
+dataset:  {file: configs/datasets/adni_full.yaml}
+model:    {type: cpm}
+task:     {type: regression, targets: [mmse_mmscore, adas_total13]}
+protocol: {type: kfold, splits: "splits/split_cv_fold{fold}.csv"}
+stratify:
+  - {column: diagnosis}
+  - {column: site, min_n: 20}
+  - {column: age, bins: [0, 65, 75, 120]}
+  - {column: sex, names: {0: male, 1: female}}   # rsfmri merge_demographics.py coding
+  - {column: protocol_field_strength, bins: [0, 2.0, 10], labels: ["1.5T", "3T"]}
+output_dir: work_dirs/examples/adni_cpm_kfold_stratified

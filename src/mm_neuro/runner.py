@@ -31,6 +31,7 @@ import mm_neuro.tasks.regression  # noqa: F401
 from mm_neuro import stats
 from mm_neuro.config import load_config
 from mm_neuro.registry import build, get
+from mm_neuro.stratify import stratify_all
 from mm_neuro.writers import git_commit, write_outputs
 
 # Stats that can be listed in a config's `stats:`; each takes pooled (y_true, y_pred) for one target.
@@ -98,6 +99,8 @@ def predict_all(cfg, dataset, task, protocol, log):
     columns = list(build("harmonizer", cfg["harmonizer"]).required_columns)
     for fcfg in cfg["features"]:
         columns += list(get("feature", fcfg["type"]).requires)
+    strat_cols = [s["column"] for s in cfg["stratify"]]
+    columns += strat_cols
     rows, cache = [], {}
     for targets in task.target_groups():
         for data, split in protocol.splits(dataset, targets, columns=list(dict.fromkeys(columns))):
@@ -109,9 +112,10 @@ def predict_all(cfg, dataset, task, protocol, log):
                 model = build("model", cfg["model"])
                 model.fit(X[tr], data.Y[tr, j], None if va is None else X[va],
                           None if va is None else data.Y[va, j])
-                for sid, yt, yp in zip(data.ids[te], data.Y[te, j], model.predict(X[te])):
+                strata = data.meta.iloc[te][strat_cols].to_dict("records") if strat_cols else [{}] * len(te)
+                for sid, yt, yp, st in zip(data.ids[te], data.Y[te, j], model.predict(X[te]), strata):
                     rows.append({"target": target, "group": split.group, "level": split.level,
-                                 "split": split.name, "subject_id": sid, "y_true": yt, "y_pred": yp})
+                                 "split": split.name, "subject_id": sid, "y_true": yt, "y_pred": yp, **st})
             log.info(f"{split.name}: train={len(tr)} (harmonizer/features: {len(split.train)}) "
                      f"val={0 if va is None else len(va)} test={len(te)}")
     return pd.DataFrame(rows)
@@ -160,9 +164,14 @@ def run(config_path):
                          f"not task {task.name!r}")
     predictions = predict_all(cfg, dataset, task, protocol, log)
     per_group = score(predictions, task)
+    stratified = stratify_all(predictions, task, cfg["stratify"])
     summary = {"targets": summarize(per_group, predictions, cfg["stats"]),
                "git_commit": git_commit(), "seconds": round(time.time() - t0, 1)}
-    write_outputs(cfg, predictions, per_group, summary, cfg["output_dir"])
+    if len(stratified):
+        pm = task.primary_metric
+        summary["strata"] = [{k: r[k] for k in ("by", "target", "stratum", "n", "too_small", pm) if k in r}
+                             for r in stratified.to_dict("records")]
+    write_outputs(cfg, predictions, per_group, summary, cfg["output_dir"], stratified=stratified)
     for target, s in summary["targets"].items():
         for level, m in s.items():
             if level != "stats":

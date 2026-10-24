@@ -8,7 +8,8 @@ from mm_neuro.tasks.base import Task
 
 def classification_metrics(y_true, y_score, threshold=0.5):
     """Binary metrics from a continuous score (positive class = 1). AUC is NaN when a group has
-    only one class. Metric set generalized from rsfmri common/metrics.py::full_metrics."""
+    only one class. fp_rate_pct: % of negatives scored above the threshold. Metric set generalized
+    from rsfmri common/metrics.py::full_metrics."""
     y_true = np.asarray(y_true).astype(int)
     y_score = np.asarray(y_score, dtype=float)
     y_pred = (y_score > threshold).astype(int)
@@ -21,6 +22,7 @@ def classification_metrics(y_true, y_score, threshold=0.5):
         "precision": precision_score(y_true, y_pred, zero_division=0),
         "recall": recall_score(y_true, y_pred, zero_division=0),
         "specificity": recall_score(y_true, y_pred, pos_label=0, zero_division=0),
+        "fp_rate_pct": 100.0 * float(y_pred[y_true == 0].mean()) if (y_true == 0).any() else float("nan"),
     }
 
 
