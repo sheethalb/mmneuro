@@ -60,6 +60,8 @@ class ManifestDataset(Dataset):
     order_by_table: order subjects as the first table lists them instead of as the features
         manifest does. Row order matters only for seeded random splits (e.g. LOSO's validation
         draw); rsfmri scripts/abide_loso.py ordered by the phenotype table.
+    require_columns: drop subjects missing any of these columns (e.g. rsfmri's gICA
+        classification kept only subjects with an MMSE score).
     append_mask: after cleaning, append the edge-validity mask as extra features (the input
         rsfmri's baseline/_common.py and FC-MLP used: [FC zeroed by mask, mask]).
     dtype: "float64" (default) or "float32" for features and targets (rsfmri's ridge/XGBoost
@@ -69,7 +71,7 @@ class ManifestDataset(Dataset):
     def __init__(self, features_manifest, tables=(), path_root=None, id_column="subject_id",
                  feature_column="fc_path", edge_mask="dropped_parcels", exclude_column="excluded_qc",
                  full_coverage_n_rois=None, meta_columns=(), derive=None, order_by_table=False,
-                 append_mask=False, dtype="float64", name=None):
+                 append_mask=False, dtype="float64", require_columns=(), name=None):
         if edge_mask not in ("dropped_parcels", "none"):
             raise ValueError(f"edge_mask must be 'dropped_parcels' or 'none', got {edge_mask!r}")
         self.features_manifest = features_manifest
@@ -84,6 +86,7 @@ class ManifestDataset(Dataset):
         self.derive = dict(derive or {})
         self.order_by_table = order_by_table
         self.append_mask = append_mask
+        self.require_columns = list(require_columns)
         self.dtype = np.dtype(dtype)
         self.name = name
 
@@ -104,7 +107,7 @@ class ManifestDataset(Dataset):
 
     def load(self, targets, fold=None, columns=()):
         df = self.table(fold)
-        wanted = list(dict.fromkeys([*targets, *self.meta_columns, *columns]))
+        wanted = list(dict.fromkeys([*targets, *self.meta_columns, *self.require_columns, *columns]))
         sources = [d["from"] for d in self.derive.values()]
         needed = [c for c in dict.fromkeys([*wanted, *sources]) if c not in df.columns and c not in self.derive]
         for t in self.tables:
@@ -122,6 +125,8 @@ class ManifestDataset(Dataset):
             raise KeyError(f"columns {needed} not found in the features manifest or any table")
         for name, d in self.derive.items():
             df[name] = df[d["from"]].astype(str).str.extract(d["regex"], expand=False)
+        if self.require_columns:
+            df = df.dropna(subset=self.require_columns).reset_index(drop=True)
         if self.order_by_table:
             first = pd.read_csv(self.resolve(self.tables[0]), usecols=[self.id_column])[self.id_column]
             rank = {sid: i for i, sid in enumerate(first)}

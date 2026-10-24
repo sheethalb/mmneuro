@@ -99,3 +99,34 @@ class TrainMean(Model):
 
     def predict(self, X_test):
         return np.full(len(X_test), self.state)
+
+
+@register("model", "logistic_fixed")
+class LogisticFixed(Model):
+    """Unscaled logistic regression, C=1, lbfgs, max_iter=1000: the paper's AD-vs-CN 'Ridge'
+    classification row (rsfmri baseline/train_ridge_classify.py). Returns P(class 1)."""
+    supported_tasks = ("classification",)
+
+    def fit(self, X_train, y_train, X_val=None, y_val=None):
+        from sklearn.linear_model import LogisticRegression
+        self.state = LogisticRegression(C=self.cfg.get("C", 1.0), max_iter=self.cfg.get("max_iter", 1000)).fit(X_train, y_train)
+        return self
+
+    def predict(self, X_test):
+        return self.state.predict_proba(X_test)[:, 1]
+
+
+@register("model", "xgboost_clf")
+class XGBoostClassifier(Model):
+    """XGBClassifier (200 trees, depth 3, library defaults otherwise): the paper's AD-vs-CN
+    XGBoost row (rsfmri baseline/train_xgboost_classify.py). Returns P(class 1)."""
+    supported_tasks = ("classification",)
+
+    def fit(self, X_train, y_train, X_val=None, y_val=None):
+        from xgboost import XGBClassifier
+        self.state = XGBClassifier(n_estimators=self.cfg.get("n_estimators", 200),
+                                   max_depth=self.cfg.get("max_depth", 3)).fit(X_train, y_train)
+        return self
+
+    def predict(self, X_test):
+        return self.state.predict_proba(X_test)[:, 1]

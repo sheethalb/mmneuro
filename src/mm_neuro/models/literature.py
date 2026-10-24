@@ -11,7 +11,8 @@ from mm_neuro.models._impl.cpm import fit_cpm, predict_cpm
 from mm_neuro.models._impl.cpm_faithful import fit_cpm_faithful, predict_cpm_faithful
 from mm_neuro.models._impl.curvature_ridge import ALPHA_GRID as CURVATURE_ALPHA_GRID
 from mm_neuro.models._impl.curvature_ridge import fit_ridge, predict_ridge
-from mm_neuro.models._impl.gica_llsr import fit_gica_topn_llsr, predict_gica_topn_llsr
+from mm_neuro.models._impl.gica_llsr import (fit_gica_topn_llsr, predict_gica_topn_llsr,
+                                             rank_edges_by_target_correlation)
 from mm_neuro.models._impl.plsr_accordance import fit_plsr, predict_plsr
 from mm_neuro.models._impl.svr_fc import fit_svr, predict_svr
 from mm_neuro.models.base import Model
@@ -152,3 +153,36 @@ class RidgeModel(Model):
 
     def predict(self, X_test):
         return self.state["model"].predict(self.state["scaler"].transform(X_test))
+
+
+@register("model", "gica_logreg")
+class GicaLogReg(Model):
+    """AD-vs-CN on gICA-FC: edges ranked by |point-biserial correlation| with the label, top-N
+    (grid as gica_llsr) chosen by validation AUC, logistic regression (max_iter=1000). Copied from
+    rsfmri sota/gica_classify.py::fit_gica_topn_logreg. Returns P(class 1)."""
+    supported_tasks = ("classification",)
+
+    def fit(self, X_train, y_train, X_val=None, y_val=None):
+        from sklearn.linear_model import LogisticRegression
+        from sklearn.metrics import roc_auc_score
+        _require_val("gica_logreg", X_val, y_val)
+        y_train, y_val = np.asarray(y_train).astype(np.int64), np.asarray(y_val).astype(np.int64)
+        ranked = rank_edges_by_target_correlation(X_train, y_train.astype(np.float64))
+        best_auc, best = -np.inf, None
+        for n in self.cfg.get("n_features_grid") or feature_grid_for(X_train.shape[1], n_train=len(X_train)):
+            if n >= X_train.shape[1]:
+                continue
+            idx = ranked[:n]
+            model = LogisticRegression(max_iter=1000).fit(X_train[:, idx], y_train)
+            if len(np.unique(y_val)) < 2:
+                continue
+            auc = roc_auc_score(y_val, model.predict_proba(X_val[:, idx])[:, 1])
+            if auc > best_auc:
+                best_auc, best = auc, (idx, model, n)
+        self.state = best
+        self.selected_n_features = best[2]
+        return self
+
+    def predict(self, X_test):
+        idx, model, _ = self.state
+        return model.predict_proba(X_test[:, idx])[:, 1]

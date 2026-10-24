@@ -1,0 +1,5 @@
+dataset:  {file: configs/datasets/adni_full.yaml, features_manifest: "data/features_manifest_combat_adcn_fold{fold}.csv", tables: [data/manifest_with_adlabel.csv], append_mask: true, dtype: float32}
+model:    {type: xgboost_clf, n_estimators: 200, max_depth: 3}
+task:     {type: classification, targets: [ad_label]}
+protocol: {type: kfold, splits: "splits/split_cv_adcn_fold{fold}.csv"}
+output_dir: work_dirs/paper/adcn/xgboost_classify

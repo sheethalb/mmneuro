@@ -18,7 +18,11 @@ TOL = 1e-6
 # float32 ridge is not reproducible beyond ~1e-4 even with rsfmri's own code: on identical data,
 # changing the BLAS thread count from 1 to 8 moves its predictions by up to 1.4e-4 (job 4671902).
 # These runs are checked per fold at that level, and at the paper's 3 decimals like every run.
-TOL_RUN = {"ridge_fixed_group": 1e-4, "ridge_fixed_individualized": 1e-4, "ridge_tuned": 1e-4}
+TOL_RUN = {"ridge_fixed_group": 1e-4, "ridge_fixed_individualized": 1e-4, "ridge_tuned": 1e-4,
+           # float32 lbfgs logistic converges only to its tolerance (1e-4): thread count alone moves
+           # its P(AD) by up to 9.2e-5 on fold 4 (job 4674559); checked per subject at 5e-4, and its
+           # thresholded metrics (balanced accuracy, F1, recall) exactly.
+           "ridge_classify": 5e-4}
 TARGETS = ["mmse_mmscore", "adas_total13"]
 
 # group -> {mm-neuro run name: rsfmri per-fold run template}
@@ -41,6 +45,13 @@ FOLD_RUNS = {
         "plsr_accordance_trmerged": "sota/runs/plsr_accordance_trmerged_fold{k}",
         "curvature_trmerged": "sota/runs/curvature_group_frconly_trmerged_fold{k}",
     },
+}
+FOLD_RUNS["adcn"] = {
+    "cpm_group": "sota/runs_adcn/cpm_group_fold{k}",
+    "svr_group": "sota/runs_adcn/svr_group_fold{k}",
+    "plsr_accordance": "sota/runs_adcn/plsr_accordance_fold{k}",
+    "plsr_discordance": "sota/runs_adcn/plsr_discordance_fold{k}",
+    "gica_llsr": "sota/runs_adcn/gica_llsr_fold{k}",
 }
 # group -> {mm-neuro run name: method label in rsfmri results/main_table_inference.csv}
 INFERENCE = {
@@ -250,6 +261,44 @@ if "abide" in groups:
             n += 1
             n_ok += check(f"{run} {site} {t} r2", float(pg[(pg.group == site) & (pg.target == t)].r2.iloc[0]), r2)
         report(g, run, n_ok, n, "independent pandas recomputation from data/abide_manifest.csv")
+
+
+if "adcn" in groups:
+    from sklearn.metrics import balanced_accuracy_score, f1_score, recall_score, roc_auc_score
+    g = "adcn"
+    for run, template in (("ridge_classify", "study_cv/runs/ridge_classify_adcn_fold{k}"),
+                          ("xgboost_classify", "study_cv/runs/xgboost_classify_adcn_fold{k}"),
+                          ("gica_classify", "sota/runs_adcn/gica_classify_fold{k}")):
+        path = os.path.join(ROOT, "work_dirs/paper", g, run, "predictions.csv")
+        if not os.path.exists(path):
+            missing(g, run); continue
+        mine_all = pd.read_csv(path)
+        pg = per_group(g, run)
+        n_ok = n = 0
+        worst = 0.0
+        tol = TOL_RUN.get(run, TOL)
+        for k in range(5):
+            st = pd.read_csv(os.path.join(R, template.format(k=k), "test_predictions.csv"))
+            mine = mine_all[mine_all.group == f"fold{k}"].set_index("subject_id")
+            n += 1
+            n_ok += check(f"{run} fold{k} same test subjects", float(set(mine.index) == set(st.subject_id)), 1.0, 0)
+            for sid, yt, prob in zip(st.subject_id, st.y_true, st.prob_AD):
+                if sid not in mine.index:
+                    continue
+                n += 2
+                worst = max(worst, abs(float(mine.loc[sid, "y_pred"]) - prob))
+                n_ok += check(f"{run} fold{k} {sid} P(AD)", float(mine.loc[sid, "y_pred"]), prob, tol)
+                n_ok += check(f"{run} fold{k} {sid} label", float(mine.loc[sid, "y_true"]), float(yt), 0)
+            row = pg[pg.group == f"fold{k}"].iloc[0]
+            yhat = (st.prob_AD > 0.5).astype(int)  # the paper's threshold (logs/_audit_appendix_tables.py)
+            for name, mine_v, want in (("AUC", row.auc, roc_auc_score(st.y_true, st.prob_AD)),
+                                       ("bal_acc", row.bal_acc, balanced_accuracy_score(st.y_true, yhat)),
+                                       ("F1", row.f1, f1_score(st.y_true, yhat, zero_division=0)),
+                                       ("recall", row.recall, recall_score(st.y_true, yhat, zero_division=0))):
+                n += 1
+                n_ok += check(f"{run} fold{k} {name}", float(mine_v), float(want))
+        print(f"{'ok  ' if n_ok == n else 'FAIL'} {g}/{run:28s} {n_ok}/{n} checks (per-subject P(AD), max |diff| {worst:.1e})"
+              f"  <- rsfmri {template.format(k='{k}')}/test_predictions.csv")
 
 print(f"\n{checks - fails}/{checks} checks passed, {fails} failure(s)")
 sys.exit(1 if fails else 0)

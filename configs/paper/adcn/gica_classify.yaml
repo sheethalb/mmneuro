@@ -1,0 +1,7 @@
+dataset:  {file: configs/datasets/adni_full.yaml, features_manifest: "data/features_manifest_gica_adcn_fold{fold}.csv", edge_mask: none,
+           tables: [/home/vault/iwi5/iwi5145h/ADNI/mri_rsfmri_multimodal/manifest.csv, data/manifest_with_adlabel.csv],
+           require_columns: [mmse_mmscore]}
+model:    {type: gica_logreg}
+task:     {type: classification, targets: [ad_label]}
+protocol: {type: kfold, splits: null}
+output_dir: work_dirs/paper/adcn/gica_classify

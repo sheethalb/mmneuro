@@ -1,0 +1,5 @@
+dataset:  {file: configs/datasets/adni_full.yaml, features_manifest: "data/features_manifest_combat_adcn_fold{fold}.csv", tables: [data/manifest_with_adlabel.csv], append_mask: true, dtype: float32}
+model:    {type: logistic_fixed, C: 1.0, max_iter: 1000}
+task:     {type: classification, targets: [ad_label]}
+protocol: {type: kfold, splits: "splits/split_cv_adcn_fold{fold}.csv"}
+output_dir: work_dirs/paper/adcn/ridge_classify
