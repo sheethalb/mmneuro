@@ -44,6 +44,7 @@ FOLD_RUNS = {
         "svr_trmerged": "sota/runs/svr_group_trmerged_fold{k}",
         "plsr_accordance_trmerged": "sota/runs/plsr_accordance_trmerged_fold{k}",
         "curvature_trmerged": "sota/runs/curvature_group_frconly_trmerged_fold{k}",
+        "curvature_group": "sota/runs/curvature_group_frconly_fold{k}",
     },
 }
 FOLD_RUNS["adcn"] = {
@@ -243,6 +244,32 @@ if "abide" in groups:
                 n += 1  # same set of folds/sites evaluated
                 n_ok += check(f"{run} number of (unit,target) groups", len(pg), len(sub), 0)
                 report(g, run, n_ok, n, f"study_abide/{'baselines_all' if proto == 'kfold' else 'loso_results'}.csv [{model}]")
+    # harness literature methods under LOSO (tab:abide-loso-harness): per site, then the table's
+    # mean and sample SD across held-out sites at 3 decimals
+    hl = pd.read_csv(os.path.join(R, "study_abide/harness_loso_results.csv"))
+    for run, method in (("loso_harness_cpm", "cpm"), ("loso_harness_plsr_accordance", "plsr"),
+                        ("loso_harness_svr", "svr")):
+        pg = per_group(g, run)
+        if pg is None:
+            missing(g, run); continue
+        sub = hl[hl.method == method]
+        n_ok = n = 0
+        for _, row in sub.iterrows():
+            mine = pg[(pg.group == row.site) & (pg.target == row.target)]
+            for m in ("r2", "pearson_r", "mae"):
+                n += 1
+                n_ok += check(f"{run} {row.site} {row.target} {m}",
+                              float(mine[m].iloc[0]) if len(mine) else float("nan"), float(row[m]))
+        for t in ("fiq", "viq", "piq"):
+            for m in ("r2", "pearson_r"):
+                for stat, ddof in (("mean", None), ("sd_sample", 1)):
+                    f = (lambda v: v.mean()) if ddof is None else (lambda v: v.std(ddof=1))
+                    n += 1
+                    n_ok += check(f"{run} {t} {m} {stat} (3 decimals)", round(float(f(pg[pg.target == t][m])), 3),
+                                  round(float(f(sub[sub.target == t][m])), 3), 0.0)
+        n += 1
+        n_ok += check(f"{run} number of (site,target) groups", len(pg), len(sub), 0)
+        report(g, run, n_ok, n, f"study_abide/harness_loso_results.csv [{method}]")
     # training-sites mean: recomputed here directly from abide_manifest.csv (no mm-neuro code)
     run = "loso_iq_train_mean"
     pg, pr = per_group(g, run), None

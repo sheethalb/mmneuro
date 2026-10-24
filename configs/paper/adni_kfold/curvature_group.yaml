@@ -1,0 +1,5 @@
+dataset:  {file: configs/datasets/adni_full.yaml, features_manifest: "data/features_manifest_curvature_group_frconly_fold{fold}.csv", feature_column: curvature_path, edge_mask: none}
+model:    {type: curvature}
+task:     {type: regression, targets: [mmse_mmscore, adas_total13]}
+protocol: {type: kfold, splits: "splits/split_cv_fold{fold}.csv"}
+output_dir: work_dirs/paper/adni_kfold/curvature_group

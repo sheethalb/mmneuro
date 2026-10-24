@@ -1,0 +1,6 @@
+# rsfmri study_abide/harness_loso_results.csv [cpm] (scripts/run_abide_harness_loso.py)
+dataset:  {file: configs/datasets/abide.yaml}
+model:    {type: cpm}
+task:     {type: regression, targets: [fiq, viq, piq], joint_targets: false}
+protocol: {type: loso, group_column: site_batch, min_group_n: 15}
+output_dir: work_dirs/paper/abide/loso_harness_cpm
