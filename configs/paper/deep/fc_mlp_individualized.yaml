@@ -1,0 +1,12 @@
+# rsfmri study_cv/runs/fc_mlp_individualized_fixed_fold{k}_seed{S} (study1/train_fc_mlp_v1.py)
+dataset:  {file: configs/datasets/adni_full.yaml, append_mask: true, dtype: float32, features_manifest: "data/features_manifest_individualized_combat_fold{fold}.csv"}
+model:
+  type: neural_regressor
+  encoder: {name: fc_mlp, d_embed: 128, hidden: [256], dropout: 0.3}
+  decoder: {hidden: [64], dropout: 0.3}
+  train: {batch_size: 16, lr: 0.0001, weight_decay: 0.00001, epochs: 100, patience: 15, huber_delta: 1.0}
+  train_dropout_n_parcels: 5
+task:     {type: regression, targets: [mmse_mmscore, adas_total13]}
+protocol: {type: kfold, splits: "splits/split_cv_fold{fold}.csv"}
+seeds:    [42, 123, 7]
+output_dir: work_dirs/paper/deep/fc_mlp_individualized

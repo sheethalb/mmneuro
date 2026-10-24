@@ -1,0 +1,11 @@
+# rsfmri study6/runs_adcn_classify/fc_gnn_attn_fixed_fold{k}_seed{S} (study6/train_fc_gnn_attn_classify_v1.py)
+dataset:  {file: configs/datasets/adni_full.yaml, append_mask: true, dtype: float32, features_manifest: "data/features_manifest_combat_adcn_fold{fold}.csv", tables: [data/manifest_with_adlabel.csv]}
+model:
+  type: neural_classifier
+  encoder: {name: fc_gnn_attn, d_embed: 16, hidden: [16, 16], dropout: 0.3}
+  decoder: {hidden: [16], dropout: 0.3}
+  train: {batch_size: 16, lr: 0.0001, weight_decay: 0.00001, epochs: 100, patience: 15}
+task:     {type: classification, targets: [ad_label]}
+protocol: {type: kfold, splits: "splits/split_cv_adcn_fold{fold}.csv"}
+seeds:    [42, 123, 7]
+output_dir: work_dirs/paper/deep/gcn_attn_classify

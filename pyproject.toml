@@ -15,6 +15,7 @@ mm-neuro = "mm_neuro.cli:main"
 [project.optional-dependencies]
 combat = ["neuroCombat"]
 graph = ["networkx"]
+neural = ["torch"]
 test = ["pytest"]
 
 [tool.setuptools.packages.find]

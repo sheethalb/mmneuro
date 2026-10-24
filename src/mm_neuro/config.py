@@ -2,7 +2,7 @@
 
 Required sections: dataset, model, task, protocol, output_dir.
 Optional: harmonizer (default none), features (default []), stratify (default []), stats,
-figures, log_dir, fig_dir, seed.
+figures, log_dir, fig_dir, seed, seeds (one protocol run per model seed).
 
 `dataset.file` may point to a separate dataset YAML; its keys are merged under the inline ones
 (inline keys win). Relative paths in a config (`dataset.file`, `output_dir`, `log_dir`, `fig_dir`)

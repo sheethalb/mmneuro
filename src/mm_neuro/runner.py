@@ -6,11 +6,15 @@ For each split, in order:
   3. dataset.clean: NaN handling / masking of the dataset's own features;
   4. per target: fit the model on training rows that have the target (validation for model
      selection only) and predict the test rows that have it.
-Predictions are pooled within each protocol group and scored by the task.
+Predictions are pooled within each protocol group and scored by the task. With `seeds: [...]`
+the whole protocol runs once per seed (passed to the model as `seed`); metrics are scored per seed
+and averaged over seeds within each group before groups are summarized (rsfmri's convention for
+its neural models: per fold, mean over seeds; then mean and SD over folds).
 
 Usage: python -m mm_neuro.runner <config.yaml>
 """
 
+import importlib.util
 import logging
 import os
 import sys
@@ -27,6 +31,8 @@ import mm_neuro.harmonizers.combat  # noqa: F401
 import mm_neuro.models.baselines  # noqa: F401
 import mm_neuro.models.linear  # noqa: F401
 import mm_neuro.models.literature  # noqa: F401
+if importlib.util.find_spec("torch") is not None:  # optional dependency (neural models)
+    import mm_neuro.models.neural  # noqa: F401
 import mm_neuro.protocols.standard  # noqa: F401
 import mm_neuro.tasks.classification  # noqa: F401
 import mm_neuro.tasks.regression  # noqa: F401
@@ -156,14 +162,24 @@ def predict_all(cfg, dataset, task, protocol, log):
 
 
 def score(predictions, task):
+    keys = ["target", "group"] + (["seed"] if "seed" in predictions.columns else [])
     rows = []
-    for (target, group), g in predictions.groupby(["target", "group"], sort=False):
-        rows.append({"target": target, "group": group, "level": g["level"].iloc[0], "n": len(g),
+    for key, g in predictions.groupby(keys, sort=False):
+        rows.append({**dict(zip(keys, key)), "level": g["level"].iloc[0], "n": len(g),
                      **task.metrics(g["y_true"].to_numpy(), g["y_pred"].to_numpy())})
     return pd.DataFrame(rows)
 
 
+def seed_mean(per_group):
+    """Per-group metrics averaged over seeds (unchanged when there is one run per group)."""
+    if "seed" not in per_group.columns:
+        return per_group
+    return (per_group.drop(columns="seed").groupby(["target", "group", "level"], sort=False, dropna=False)
+            .mean(numeric_only=True).reset_index())
+
+
 def summarize(per_group, predictions, stat_names):
+    per_group = seed_mean(per_group)
     metric_cols = [c for c in per_group.columns if c not in ("target", "group", "level", "n")]
     summary = {}
     for target, g in per_group.groupby("target", sort=False):
@@ -202,7 +218,18 @@ def run(config_path):
     if task.name not in model_cls.supported_tasks:
         raise ValueError(f"model {cfg['model']['type']!r} supports {model_cls.supported_tasks}, "
                          f"not task {task.name!r}")
-    predictions = predict_all(cfg, dataset, task, protocol, log)
+    seeds = cfg.get("seeds")
+    if seeds and (cfg["stats"] or cfg["stratify"]):
+        raise ValueError("stats and stratify pool predictions, which `seeds:` would mix across seeds")
+    if seeds:
+        parts = []
+        for s in seeds:
+            log.info(f"seed {s}")
+            cfg["model"]["seed"] = s
+            parts.append(predict_all(cfg, dataset, task, protocol, log).assign(seed=s))
+        predictions = pd.concat(parts, ignore_index=True)
+    else:
+        predictions = predict_all(cfg, dataset, task, protocol, log)
     per_group = score(predictions, task)
     stratified = stratify_all(predictions, task, cfg["stratify"])
     summary = {"targets": summarize(per_group, predictions, cfg["stats"]),
