@@ -200,5 +200,56 @@ if "tr" in groups:
                    (("spearman_rho", "spearman_r"), ("r2", "r2"), ("n", "n")))
         report(g, run, n_ok, 3, f"study9/runs/cpm_faithful_{tag}/test_metrics.json")
 
+
+if "abide" in groups:
+    g = "abide"
+    MODEL = {"fc": "fc", "demo": "demo", "demo_motion": "demo+motion"}
+    MET = {"dx": (("auc", "auc"), ("acc", "acc"), ("bal_acc", "bal_acc")),
+           "iq": (("r2", "r2"), ("pearson", "pearson_r"), ("mae", "mae"))}
+    kf = pd.read_csv(os.path.join(R, "study_abide/baselines_all.csv"))
+    lo = pd.read_csv(os.path.join(R, "study_abide/loso_results.csv"))
+    for proto, table, unit in (("kfold", kf, "fold"), ("loso", lo, "site")):
+        for task in ("dx", "iq"):
+            for feat, model in MODEL.items():
+                run = f"{proto}_{task}_{feat}"
+                pg = per_group(g, run)
+                if pg is None:
+                    missing(g, run); continue
+                sub = table[(table.model == model) & ((table.task == "dx") if task == "dx" else (table.task != "dx"))]
+                n_ok = n = 0
+                for _, row in sub.iterrows():
+                    grp = f"fold{row.fold}" if unit == "fold" else row.site
+                    target = "dx_autism" if task == "dx" else row.task
+                    mine = pg[(pg.group == grp) & (pg.target == target)]
+                    for col, m in MET[task]:
+                        if pd.isna(row[col]):
+                            continue
+                        n += 1
+                        if len(mine) == 0:
+                            check(f"{run} {grp} {target} {col} (missing in mm-neuro)", float("nan"), row[col])
+                            continue
+                        n_ok += check(f"{run} {grp} {target} {col}", float(mine[m].iloc[0]), float(row[col]))
+                n += 1  # same set of folds/sites evaluated
+                n_ok += check(f"{run} number of (unit,target) groups", len(pg), len(sub), 0)
+                report(g, run, n_ok, n, f"study_abide/{'baselines_all' if proto == 'kfold' else 'loso_results'}.csv [{model}]")
+    # training-sites mean: recomputed here directly from abide_manifest.csv (no mm-neuro code)
+    run = "loso_iq_train_mean"
+    pg, pr = per_group(g, run), None
+    if pg is None:
+        missing(g, run)
+    else:
+        pr = pd.read_csv(os.path.join(ROOT, "work_dirs/paper", g, run, "predictions.csv"))
+        man = pd.read_csv(os.path.join(R, "data/abide_manifest.csv"))
+        feat = pd.read_csv(os.path.join(R, "data/features_manifest_deepprep_abide.csv"))[["subject_id"]]
+        d = man.merge(feat, on="subject_id")
+        n_ok = n = 0
+        for (t, site), grp in pr.groupby(["target", "group"]):
+            pool = d[(d.site_batch != site) & d[t].notna()][t]
+            yt = grp.y_true.to_numpy()
+            r2 = 1 - np.sum((yt - pool.mean()) ** 2) / np.sum((yt - yt.mean()) ** 2)
+            n += 1
+            n_ok += check(f"{run} {site} {t} r2", float(pg[(pg.group == site) & (pg.target == t)].r2.iloc[0]), r2)
+        report(g, run, n_ok, n, "independent pandas recomputation from data/abide_manifest.csv")
+
 print(f"\n{checks - fails}/{checks} checks passed, {fails} failure(s)")
 sys.exit(1 if fails else 0)

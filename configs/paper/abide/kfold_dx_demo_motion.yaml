@@ -1,0 +1,8 @@
+dataset:  {file: configs/datasets/abide.yaml, features_manifest: "data/features_manifest_combat_deepprep_abide_fold{fold}.csv",
+           edge_mask: none}
+protocol: {type: kfold, splits: "splits/split_cv_abide_fold{fold}.csv"}
+model:    {type: logistic}
+task:     {type: classification, targets: [dx_autism]}
+features: [{type: onehot, column: site_batch, fit_on: train_val},
+           {type: covariates, columns: [age, {column: sex, equals: 2}, mean_fd, pct_censored]}]
+output_dir: work_dirs/paper/abide/kfold_dx_demo_motion

@@ -21,6 +21,7 @@ import pandas as pd
 
 import mm_neuro.datasets.manifest  # noqa: F401  (registers parts)
 import mm_neuro.features.base  # noqa: F401
+import mm_neuro.features.tabular  # noqa: F401
 import mm_neuro.harmonizers.base  # noqa: F401
 import mm_neuro.harmonizers.combat  # noqa: F401
 import mm_neuro.models.baselines  # noqa: F401
@@ -74,15 +75,20 @@ def setup_logging(log_dir):
     return log
 
 
-def extract_features(cfg, data, train, cache):
+def extract_features(cfg, data, split, cache):
     """Run the configured feature extractors on every subject of `data`. GROUP_FITTED extractors
-    are fit on the training subjects only; SUBJECT_LEVEL outputs are cached across splits."""
+    are fit on the split's training subjects only, or on training plus validation subjects if the
+    extractor says `fit_on = "train_val"` (never on test subjects); SUBJECT_LEVEL outputs are
+    cached across splits."""
     rows = data.meta.to_dict("records")
     blocks = []
     for k, fcfg in enumerate(cfg["features"]):
         ext = build("feature", fcfg)
         if ext.leakage_class == "GROUP_FITTED":
-            ext.fit([rows[i] for i in train])
+            fit_idx = split.train
+            if getattr(ext, "fit_on", "train") == "train_val" and split.val is not None:
+                fit_idx = np.concatenate([split.train, split.val])
+            ext.fit([rows[i] for i in fit_idx])
             blocks.append(np.stack([ext.transform_checked(r) for r in rows]))
         else:
             key = (k, tuple(data.ids))
@@ -101,7 +107,7 @@ def split_features(cfg, dataset, data, split, cache):
     X = data.X
     n_own = X.shape[1]
     if cfg["features"]:
-        F = extract_features(cfg, data, split.train, cache)
+        F = extract_features(cfg, data, split, cache)
         X = np.hstack([X, F]) if cfg.get("features_mode", "replace") == "append" else F
         n_own = data.X.shape[1] if cfg.get("features_mode", "replace") == "append" else 0
     train_mask = np.zeros(len(X), bool)
@@ -118,7 +124,7 @@ def split_features(cfg, dataset, data, split, cache):
 def predict_all(cfg, dataset, task, protocol, log):
     columns = list(build("harmonizer", cfg["harmonizer"]).required_columns)
     for fcfg in cfg["features"]:
-        columns += list(get("feature", fcfg["type"]).requires)
+        columns += list(build("feature", fcfg).requires)
     strat_cols = [s["column"] for s in cfg["stratify"]]
     columns += strat_cols
     rows, cache = [], {}

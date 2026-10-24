@@ -4,6 +4,8 @@ runs (baseline/train_ridge.py, baseline/train_xgboost.py). Inputs there were flo
 
 import numpy as np
 from sklearn.linear_model import Ridge
+from sklearn.metrics import r2_score
+from sklearn.preprocessing import StandardScaler
 
 from mm_neuro.models.base import Model
 from mm_neuro.registry import register
@@ -61,3 +63,39 @@ class XGBoostRegressor(Model):
 
     def predict(self, X_test):
         return self.state.predict(X_test)
+
+
+@register("model", "ridge_abide")
+class RidgeABIDE(Model):
+    """Standardized ridge, alpha from `alpha_grid` (default 1e2..1e6) by validation R^2, then
+    refit (scaler and model) on train + validation: rsfmri scripts/abide_baselines.py and
+    abide_loso.py fit_predict (regression branch)."""
+
+    def fit(self, X_train, y_train, X_val=None, y_val=None):
+        grid = list(self.cfg.get("alpha_grid", (1e2, 1e3, 1e4, 1e5, 1e6)))
+        sc = StandardScaler().fit(X_train)
+        best = max(grid, key=lambda a: r2_score(
+            y_val, Ridge(alpha=a).fit(sc.transform(X_train), y_train).predict(sc.transform(X_val))))
+        X_all, y_all = np.concatenate([X_train, X_val]), np.concatenate([y_train, y_val])
+        scaler = StandardScaler().fit(X_all)
+        self.state = (scaler, Ridge(alpha=best).fit(scaler.transform(X_all), y_all))
+        self.selected_alpha = best
+        return self
+
+    def predict(self, X_test):
+        scaler, model = self.state
+        return model.predict(scaler.transform(X_test))
+
+
+@register("model", "train_mean")
+class TrainMean(Model):
+    """Predicts the training subjects' mean target for everyone (with `include_val`, the mean over
+    training plus validation subjects, i.e. all training sites in leave-one-site-out)."""
+
+    def fit(self, X_train, y_train, X_val=None, y_val=None):
+        y = y_train if not self.cfg.get("include_val", True) or y_val is None else np.concatenate([y_train, y_val])
+        self.state = float(np.mean(y))
+        return self
+
+    def predict(self, X_test):
+        return np.full(len(X_test), self.state)

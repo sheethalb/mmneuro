@@ -1,0 +1,6 @@
+dataset:  {file: configs/datasets/abide.yaml, features_manifest: "data/features_manifest_combat_deepprep_abide_fold{fold}.csv",
+           edge_mask: none}
+protocol: {type: kfold, splits: "splits/split_cv_abide_fold{fold}.csv"}
+model:    {type: logistic}
+task:     {type: classification, targets: [dx_autism]}
+output_dir: work_dirs/paper/abide/kfold_dx_fc

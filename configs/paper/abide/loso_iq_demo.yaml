@@ -1,0 +1,7 @@
+dataset:  {file: configs/datasets/abide.yaml, order_by_table: true}
+protocol: {type: loso, group_column: site_batch, min_group_n: 15}
+model:    {type: ridge_abide}
+task:     {type: regression, targets: [fiq, viq, piq], joint_targets: false}
+features: [{type: onehot, column: site_batch, fit_on: train_val},
+           {type: covariates, columns: [age, {column: sex, equals: 2}]}]
+output_dir: work_dirs/paper/abide/loso_iq_demo
