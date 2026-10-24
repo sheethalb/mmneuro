@@ -1,0 +1,6 @@
+dataset:  {file: configs/datasets/adni_full.yaml, features_manifest: "data/features_manifest_combat_trmerged_fold{fold}.csv"}
+model:    {type: svr}
+task:     {type: regression, targets: [mmse_mmscore, adas_total13]}
+protocol: {type: kfold, splits: "splits/split_cv_fold{fold}.csv"}
+stats:    []
+output_dir: work_dirs/paper/adni_kfold/svr_trmerged

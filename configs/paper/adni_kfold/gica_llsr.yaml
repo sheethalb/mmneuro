@@ -1,0 +1,6 @@
+dataset:  {file: configs/datasets/adni_full.yaml, features_manifest: "data/features_manifest_gica_fold{fold}.csv", edge_mask: none}
+model:    {type: gica_llsr}
+task:     {type: regression, targets: [mmse_mmscore, adas_total13]}
+protocol: {type: kfold, splits: null}
+stats:    [{type: bootstrap_ci}, {type: permutation_pearson}]
+output_dir: work_dirs/paper/adni_kfold/gica_llsr

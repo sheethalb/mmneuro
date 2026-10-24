@@ -23,6 +23,7 @@ import mm_neuro.datasets.manifest  # noqa: F401  (registers parts)
 import mm_neuro.features.base  # noqa: F401
 import mm_neuro.harmonizers.base  # noqa: F401
 import mm_neuro.harmonizers.combat  # noqa: F401
+import mm_neuro.models.baselines  # noqa: F401
 import mm_neuro.models.linear  # noqa: F401
 import mm_neuro.models.literature  # noqa: F401
 import mm_neuro.protocols.standard  # noqa: F401
@@ -35,11 +36,30 @@ from mm_neuro.registry import build, get
 from mm_neuro.stratify import stratify_all
 from mm_neuro.writers import git_commit, write_outputs
 
-# Stats that can be listed in a config's `stats:`; each takes pooled (y_true, y_pred) for one target.
+def _r2(y, p):
+    ss_tot = np.sum((y - y.mean()) ** 2)
+    return 1 - np.sum((y - p) ** 2) / ss_tot if ss_tot > 0 else float("nan")
+
+
+def _pearson(y, p):
+    from scipy.stats import pearsonr
+    return pearsonr(y, p).statistic
+
+
+# Stats a config can list under `stats:`, as a name or {type: name, ...parameters}. Each takes the
+# pooled out-of-fold (y_true, y_pred) of one target, in fold order. Defaults match rsfmri
+# scripts/run_main_table_inference.py (10,000 bootstrap resamples / permutations, seed 0).
 STATS = {
-    "bootstrap_ci": lambda yt, yp: dict(zip(("r2", "ci_low", "ci_high"), stats.bootstrap_ci(yt, yp))),
-    "permutation": lambda yt, yp: stats.permutation_test(yt, yp),
+    "bootstrap_ci": lambda yt, yp, n_bootstrap=10000, seed=0: dict(zip(
+        ("r2", "ci_low", "ci_high"), stats.bootstrap_ci(yt, yp, metric_fn=_r2, n_bootstrap=n_bootstrap, seed=seed))),
+    "permutation_pearson": lambda yt, yp, n_permutations=10000, seed=0: stats.permutation_test(
+        yt, yp, metric_fn=_pearson, n_permutations=n_permutations, seed=seed, alternative="two-sided"),
 }
+
+
+def _stat_spec(entry):
+    spec = {"type": entry} if isinstance(entry, str) else dict(entry)
+    return spec.pop("type"), spec
 
 
 def setup_logging(log_dir):
@@ -86,10 +106,9 @@ def split_features(cfg, dataset, data, split, cache):
         n_own = data.X.shape[1] if cfg.get("features_mode", "replace") == "append" else 0
     train_mask = np.zeros(len(X), bool)
     train_mask[split.train] = True
-    X = build("harmonizer", cfg["harmonizer"]).fit_transform(X, data.meta, train_mask)
-    X = np.asarray(X, dtype=np.float64).copy()
+    X = np.asarray(build("harmonizer", cfg["harmonizer"]).fit_transform(X, data.meta, train_mask))
     if n_own:
-        X[:, :n_own] = dataset.clean(X[:, :n_own], data.meta)
+        X = np.hstack([dataset.clean(X[:, :n_own], data.meta), X[:, n_own:]])
     X = np.nan_to_num(X, nan=0.0)
     if static:
         cache[("static", id(data))] = X
@@ -109,12 +128,20 @@ def predict_all(cfg, dataset, task, protocol, log):
             ok = ~np.isnan(data.Y).any(axis=1)  # subjects with every target of this group
             tr, te = split.train[ok[split.train]], split.test[ok[split.test]]
             va = None if split.val is None else split.val[ok[split.val]]
-            for j, target in enumerate(targets):
+            strata = data.meta.iloc[te][strat_cols].to_dict("records") if strat_cols else [{}] * len(te)
+            preds = None
+            if getattr(get("model", cfg["model"]["type"]), "multi_output", False):
+                # one fit on the whole target block (rsfmri's multi-target ridge, FC-MLP)
                 model = build("model", cfg["model"])
-                model.fit(X[tr], data.Y[tr, j], None if va is None else X[va],
-                          None if va is None else data.Y[va, j])
-                strata = data.meta.iloc[te][strat_cols].to_dict("records") if strat_cols else [{}] * len(te)
-                for sid, yt, yp, st in zip(data.ids[te], data.Y[te, j], model.predict(X[te]), strata):
+                model.fit(X[tr], data.Y[tr], None if va is None else X[va], None if va is None else data.Y[va])
+                preds = np.asarray(model.predict(X[te])).reshape(len(te), len(targets))
+            for j, target in enumerate(targets):
+                if preds is None:
+                    model = build("model", cfg["model"])
+                    model.fit(X[tr], data.Y[tr, j], None if va is None else X[va],
+                              None if va is None else data.Y[va, j])
+                y_hat = model.predict(X[te]) if preds is None else preds[:, j]
+                for sid, yt, yp, st in zip(data.ids[te], data.Y[te, j], y_hat, strata):
                     rows.append({"target": target, "group": split.group, "level": split.level,
                                  "split": split.name, "subject_id": sid, "y_true": yt, "y_pred": yp, **st})
             log.info(f"{split.name}: train={len(tr)} (harmonizer/features: {len(split.train)}) "
@@ -144,15 +171,17 @@ def summarize(per_group, predictions, stat_names):
                     "n_groups": int(gl[m].count())}
                 for m in metric_cols}
         pt = predictions[predictions["target"] == target]
-        for name in stat_names:
-            out.setdefault("stats", {})[name] = STATS[name](pt["y_true"].to_numpy(), pt["y_pred"].to_numpy())
+        for entry in stat_names:
+            name, params = _stat_spec(entry)
+            out.setdefault("stats", {})[name] = STATS[name](pt["y_true"].to_numpy(float), pt["y_pred"].to_numpy(float), **params)
         summary[target] = out
     return summary
 
 
 def run(config_path):
     cfg = load_config(config_path)
-    for kind, names, known in (("figure", cfg["figures"], FIGURES), ("stat", cfg["stats"], STATS)):
+    for kind, names, known in (("figure", cfg["figures"], FIGURES),
+                               ("stat", [_stat_spec(e)[0] for e in cfg["stats"]], STATS)):
         unknown = [n for n in names if n not in known]
         if unknown:
             raise ValueError(f"unknown {kind}(s) {unknown}; available: {sorted(known)}")

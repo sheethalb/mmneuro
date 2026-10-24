@@ -60,11 +60,16 @@ class ManifestDataset(Dataset):
     order_by_table: order subjects as the first table lists them instead of as the features
         manifest does. Row order matters only for seeded random splits (e.g. LOSO's validation
         draw); rsfmri scripts/abide_loso.py ordered by the phenotype table.
+    append_mask: after cleaning, append the edge-validity mask as extra features (the input
+        rsfmri's baseline/_common.py and FC-MLP used: [FC zeroed by mask, mask]).
+    dtype: "float64" (default) or "float32" for features and targets (rsfmri's ridge/XGBoost
+        baselines ran in float32).
     """
 
     def __init__(self, features_manifest, tables=(), path_root=None, id_column="subject_id",
                  feature_column="fc_path", edge_mask="dropped_parcels", exclude_column="excluded_qc",
-                 full_coverage_n_rois=None, meta_columns=(), derive=None, order_by_table=False, name=None):
+                 full_coverage_n_rois=None, meta_columns=(), derive=None, order_by_table=False,
+                 append_mask=False, dtype="float64", name=None):
         if edge_mask not in ("dropped_parcels", "none"):
             raise ValueError(f"edge_mask must be 'dropped_parcels' or 'none', got {edge_mask!r}")
         self.features_manifest = features_manifest
@@ -78,6 +83,8 @@ class ManifestDataset(Dataset):
         self.meta_columns = list(meta_columns)
         self.derive = dict(derive or {})
         self.order_by_table = order_by_table
+        self.append_mask = append_mask
+        self.dtype = np.dtype(dtype)
         self.name = name
 
     def resolve(self, p):
@@ -120,17 +127,19 @@ class ManifestDataset(Dataset):
             rank = {sid: i for i, sid in enumerate(first)}
             df = df.iloc[np.argsort([rank[s] for s in df[self.id_column]], kind="stable")].reset_index(drop=True)
 
-        X = np.stack([np.load(self.resolve(p)).astype(np.float64) for p in df[self.feature_column]])
-        Y = df[list(targets)].to_numpy(dtype=np.float64)
+        X = np.stack([np.load(self.resolve(p)).astype(self.dtype) for p in df[self.feature_column]])
+        Y = df[list(targets)].to_numpy(dtype=self.dtype)
         meta = df.drop(columns=[c for c in targets if c in df.columns])
         return Data(X=X, Y=Y, targets=list(targets), ids=df[self.id_column].to_numpy(), meta=meta)
 
     def clean(self, X, meta):
-        """NaN -> 0, then (edge_mask: dropped_parcels) zero every edge touching a dropped parcel."""
-        X = np.nan_to_num(np.asarray(X, dtype=np.float64), nan=0.0)
+        """NaN -> 0, then (edge_mask: dropped_parcels) zero every edge touching a dropped parcel;
+        with append_mask, the mask itself is appended as extra columns."""
+        X = np.nan_to_num(np.asarray(X, dtype=self.dtype), nan=0.0)
         if self.edge_mask == "none":
             return X
         n_rois = n_rois_from_edges(X.shape[1])
-        for i, field in enumerate(meta["dropped_parcel_ids"] if "dropped_parcel_ids" in meta else []):
-            X[i, ~edge_validity_mask(parse_dropped_ids(field), n_rois=n_rois)] = 0.0
-        return X
+        fields = meta["dropped_parcel_ids"] if "dropped_parcel_ids" in meta else [None] * len(X)
+        masks = np.stack([edge_validity_mask(parse_dropped_ids(f), n_rois=n_rois) for f in fields])
+        X = X * masks.astype(self.dtype)
+        return np.hstack([X, masks.astype(self.dtype)]) if self.append_mask else X

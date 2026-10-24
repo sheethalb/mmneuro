@@ -1,0 +1,6 @@
+dataset:  {file: configs/datasets/adni_full.yaml, append_mask: true, dtype: float32}
+model:    {type: ridge_val}
+task:     {type: regression, targets: [mmse_mmscore, adas_total13]}
+protocol: {type: kfold, splits: "splits/split_cv_fold{fold}.csv"}
+stats:    []
+output_dir: work_dirs/paper/adni_kfold/ridge_tuned

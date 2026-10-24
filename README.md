@@ -64,7 +64,7 @@ and per-subject files) resolve against the dataset's `path_root`.
 | task | `regression`, `classification` |
 | protocol | `kfold` (versioned split files), `loocv`, `loso`, `power_curve` |
 | figures | `group_metrics`, `pred_vs_true`, `strata`, `level_curve` |
-| stats | `bootstrap_ci`, `permutation` |
+| stats | `bootstrap_ci`, `permutation_pearson` (pooled out-of-fold predictions; 10,000 resamples by default) |
 
 To add a part, see `docs/adding_a_component.md`.
 

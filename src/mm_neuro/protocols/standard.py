@@ -16,10 +16,12 @@ from mm_neuro.registry import register
 @register("protocol", "kfold")
 class KFold(Protocol):
     """Versioned split files, one per fold, with a train/val/test label per subject.
-    `splits`: path with `{fold}`; `folds`: fold indices. Subjects absent from a split file are
-    left out of that fold. The dataset is reloaded per fold when its features differ by fold."""
+    `splits`: path with `{fold}`, or null to read the labels from the dataset's own `split_column`
+    (per-fold feature manifests that carry their split, e.g. rsfmri's gICA features);
+    `folds`: fold indices. Subjects without a label are left out of that fold. The dataset is
+    reloaded per fold when its features differ by fold."""
 
-    def __init__(self, splits, folds=(0, 1, 2, 3, 4), split_column="split"):
+    def __init__(self, splits=None, folds=(0, 1, 2, 3, 4), split_column="split"):
         self.splits_template = splits
         self.folds = list(folds)
         self.split_column = split_column
@@ -30,8 +32,11 @@ class KFold(Protocol):
         for k in self.folds:
             data = dataset.load(targets, fold=k, columns=columns) if per_fold or cached is None else cached
             cached = data
-            sp = pd.read_csv(dataset.resolve(self.splits_template.format(fold=k)))
-            label = dict(zip(sp[dataset.id_column], sp[self.split_column]))
+            if self.splits_template is None:
+                label = dict(zip(data.ids, data.meta[self.split_column]))
+            else:
+                sp = pd.read_csv(dataset.resolve(self.splits_template.format(fold=k)))
+                label = dict(zip(sp[dataset.id_column], sp[self.split_column]))
             lab = np.array([label.get(i) for i in data.ids], dtype=object)
             idx = {s: np.where(lab == s)[0] for s in ("train", "val", "test")}
             yield data, Split(name=f"fold{k}", group=f"fold{k}", train=idx["train"],
