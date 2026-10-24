@@ -9,7 +9,7 @@ import pandas as pd
 from sklearn.model_selection import KFold as SKKFold
 from sklearn.model_selection import train_test_split
 
-from mm_neuro.protocols.base import Protocol, Split
+from mm_neuro.protocols.base import Protocol, Split, has_targets
 from mm_neuro.registry import register
 
 
@@ -24,11 +24,11 @@ class KFold(Protocol):
         self.folds = list(folds)
         self.split_column = split_column
 
-    def splits(self, dataset, targets):
+    def splits(self, dataset, targets, columns=()):
         cached = None
         per_fold = "{fold}" in getattr(dataset, "features_manifest", "")
         for k in self.folds:
-            data = dataset.load(targets, fold=k) if per_fold or cached is None else cached
+            data = dataset.load(targets, fold=k, columns=columns) if per_fold or cached is None else cached
             cached = data
             sp = pd.read_csv(dataset.resolve(self.splits_template.format(fold=k)))
             label = dict(zip(sp[dataset.id_column], sp[self.split_column]))
@@ -42,12 +42,12 @@ class KFold(Protocol):
 class LeaveOneOut(Protocol):
     """True leave-one-out over every loaded subject; predictions are pooled into one group."""
 
-    def splits(self, dataset, targets):
-        data = dataset.load(targets)
-        all_idx = np.arange(len(data.ids))
-        for i in all_idx:
-            yield data, Split(name=f"loo{i}", group="all", train=np.delete(all_idx, i), val=None,
-                              test=np.array([i]))
+    def splits(self, dataset, targets, columns=()):
+        data = dataset.load(targets, columns=columns)
+        avail = has_targets(data)
+        for i in range(len(avail)):
+            yield data, Split(name=f"loo{i}", group="all", train=np.delete(avail, i), val=None,
+                              test=avail[i:i + 1])
 
 
 @register("protocol", "loso")
@@ -63,13 +63,14 @@ class LeaveOneSiteOut(Protocol):
         self.seed = seed
         self.stratify_val = stratify_val
 
-    def splits(self, dataset, targets):
-        data = dataset.load(targets, columns=[self.group_column])
-        groups = data.meta[self.group_column].to_numpy()
+    def splits(self, dataset, targets, columns=()):
+        data = dataset.load(targets, columns=[self.group_column, *columns])
+        avail = has_targets(data)
+        groups = data.meta[self.group_column].to_numpy()[avail]
         counts = {g: int((groups == g).sum()) for g in np.unique(groups)}
         for site in sorted(g for g, n in counts.items() if n >= self.min_group_n):
-            te = np.where(groups == site)[0]
-            rest = np.where(groups != site)[0]
+            te = avail[groups == site]
+            rest = avail[groups != site]
             strat = data.Y[rest, 0] if self.stratify_val else None
             try:
                 tr, va = train_test_split(rest, test_size=self.val_frac, random_state=self.seed, stratify=strat)
@@ -117,13 +118,14 @@ class PowerCurve(Protocol):
             return max(self.n_bootstrap_min, self.n_bootstrap_max // 4)
         return self.n_bootstrap_min
 
-    def splits(self, dataset, targets):
-        data = dataset.load(targets, columns=[self.stratify_column])
-        labels = data.meta[self.stratify_column].to_numpy()
+    def splits(self, dataset, targets, columns=()):
+        data = dataset.load(targets, columns=[self.stratify_column, *columns])
+        avail = has_targets(data)
+        labels = data.meta[self.stratify_column].to_numpy()[avail]
         for n in self.n_list:
             for d in range(self.n_draws_for(n)):
                 seed = self.base_seed * 1000 + d
-                idx = stratified_subsample(labels, n, seed=seed)
+                idx = avail[stratified_subsample(labels, n, seed=seed)]
                 group = f"N{n}_draw{d}"
                 if n <= self.loocv_max_n:
                     for i in range(len(idx)):

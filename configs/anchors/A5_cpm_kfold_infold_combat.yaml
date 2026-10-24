@@ -1,0 +1,7 @@
+# A1 again, but from RAW FC with ComBat fit inside each fold (instead of pre-harmonized files).
+dataset:    {file: configs/datasets/adni_full.yaml, features_manifest: data/features_manifest.csv}
+harmonizer: {type: combat, batch_column: tr, batch_rule: tr_group, protected: [diagnosis], float32: true}
+model:      {type: cpm}
+task:       {type: regression, targets: [mmse_mmscore, adas_total13]}
+protocol:   {type: kfold, splits: "splits/split_cv_fold{fold}.csv"}
+output_dir: work_dirs/anchors/A5_cpm_kfold_infold_combat

@@ -1,7 +1,11 @@
 """Runner: build every part from one config, run the protocol, score, write, log.
 
-For each split: fit the harmonizer on the training rows and transform all rows, then for each
-target fit the model on train (validation for model selection only) and predict the test rows.
+For each split, in order:
+  1. feature extractors (optional): group-fitted ones are fit on the split's training subjects only;
+  2. harmonizer: estimated from the training rows, applied to all rows;
+  3. dataset.clean: NaN handling / masking of the dataset's own features;
+  4. per target: fit the model on training rows that have the target (validation for model
+     selection only) and predict the test rows that have it.
 Predictions are pooled within each protocol group and scored by the task.
 
 Usage: python -m mm_neuro.runner <config.yaml>
@@ -16,7 +20,9 @@ import numpy as np
 import pandas as pd
 
 import mm_neuro.datasets.manifest  # noqa: F401  (registers parts)
+import mm_neuro.features.base  # noqa: F401
 import mm_neuro.harmonizers.base  # noqa: F401
+import mm_neuro.harmonizers.combat  # noqa: F401
 import mm_neuro.models.linear  # noqa: F401
 import mm_neuro.models.literature  # noqa: F401
 import mm_neuro.protocols.standard  # noqa: F401
@@ -46,26 +52,68 @@ def setup_logging(log_dir):
     return log
 
 
-def predict_all(cfg, dataset, task, protocol, log):
+def extract_features(cfg, data, train, cache):
+    """Run the configured feature extractors on every subject of `data`. GROUP_FITTED extractors
+    are fit on the training subjects only; SUBJECT_LEVEL outputs are cached across splits."""
+    rows = data.meta.to_dict("records")
+    blocks = []
+    for k, fcfg in enumerate(cfg["features"]):
+        ext = build("feature", fcfg)
+        if ext.leakage_class == "GROUP_FITTED":
+            ext.fit([rows[i] for i in train])
+            blocks.append(np.stack([ext.transform_checked(r) for r in rows]))
+        else:
+            key = (k, tuple(data.ids))
+            if key not in cache:
+                cache[key] = np.stack([ext.transform_checked(r) for r in rows])
+            blocks.append(cache[key])
+    return np.hstack(blocks)
+
+
+def split_features(cfg, dataset, data, split, cache):
+    """Steps 1-3 for one split: the model-ready feature matrix for every row of `data`. Cached
+    when nothing depends on the split (no harmonizer, no feature extractors)."""
+    static = cfg["harmonizer"]["type"] == "none" and not cfg["features"]
+    if static and ("static", id(data)) in cache:
+        return cache[("static", id(data))]
+    X = data.X
+    n_own = X.shape[1]
     if cfg["features"]:
-        raise NotImplementedError("feature extractors in the fold loop arrive in step 4")
-    rows = []
+        F = extract_features(cfg, data, split.train, cache)
+        X = np.hstack([X, F]) if cfg.get("features_mode", "replace") == "append" else F
+        n_own = data.X.shape[1] if cfg.get("features_mode", "replace") == "append" else 0
+    train_mask = np.zeros(len(X), bool)
+    train_mask[split.train] = True
+    X = build("harmonizer", cfg["harmonizer"]).fit_transform(X, data.meta, train_mask)
+    X = np.asarray(X, dtype=np.float64).copy()
+    if n_own:
+        X[:, :n_own] = dataset.clean(X[:, :n_own], data.meta)
+    X = np.nan_to_num(X, nan=0.0)
+    if static:
+        cache[("static", id(data))] = X
+    return X
+
+
+def predict_all(cfg, dataset, task, protocol, log):
+    columns = list(build("harmonizer", cfg["harmonizer"]).required_columns)
+    for fcfg in cfg["features"]:
+        columns += list(get("feature", fcfg["type"]).requires)
+    rows, cache = [], {}
     for targets in task.target_groups():
-        for data, split in protocol.splits(dataset, targets):
-            harmonizer = build("harmonizer", cfg["harmonizer"])
-            harmonizer.fit(data.X[split.train], data.meta.iloc[split.train])
-            X = harmonizer.transform(data.X, data.meta)
+        for data, split in protocol.splits(dataset, targets, columns=list(dict.fromkeys(columns))):
+            X = split_features(cfg, dataset, data, split, cache)
+            ok = ~np.isnan(data.Y).any(axis=1)  # subjects with every target of this group
+            tr, te = split.train[ok[split.train]], split.test[ok[split.test]]
+            va = None if split.val is None else split.val[ok[split.val]]
             for j, target in enumerate(targets):
                 model = build("model", cfg["model"])
-                has_val = split.val is not None
-                model.fit(X[split.train], data.Y[split.train, j],
-                          X[split.val] if has_val else None, data.Y[split.val, j] if has_val else None)
-                y_pred = model.predict(X[split.test])
-                for sid, yt, yp in zip(data.ids[split.test], data.Y[split.test, j], y_pred):
+                model.fit(X[tr], data.Y[tr, j], None if va is None else X[va],
+                          None if va is None else data.Y[va, j])
+                for sid, yt, yp in zip(data.ids[te], data.Y[te, j], model.predict(X[te])):
                     rows.append({"target": target, "group": split.group, "level": split.level,
                                  "split": split.name, "subject_id": sid, "y_true": yt, "y_pred": yp})
-            log.info(f"{split.name}: train={len(split.train)} "
-                     f"val={0 if split.val is None else len(split.val)} test={len(split.test)}")
+            log.info(f"{split.name}: train={len(tr)} (harmonizer/features: {len(split.train)}) "
+                     f"val={0 if va is None else len(va)} test={len(te)}")
     return pd.DataFrame(rows)
 
 

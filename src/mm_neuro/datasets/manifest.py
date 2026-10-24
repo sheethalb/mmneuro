@@ -104,23 +104,22 @@ class ManifestDataset(Dataset):
                 needed = [c for c in needed if c not in cols]
         if needed:
             raise KeyError(f"columns {needed} not found in the features manifest or any table")
-        df = df.dropna(subset=list(targets)).reset_index(drop=True)
         if self.order_by_table:
             first = pd.read_csv(self.resolve(self.tables[0]), usecols=[self.id_column])[self.id_column]
             rank = {sid: i for i, sid in enumerate(first)}
             df = df.iloc[np.argsort([rank[s] for s in df[self.id_column]], kind="stable")].reset_index(drop=True)
 
-        X = np.stack([self._load_vector(row) for _, row in df.iterrows()])
+        X = np.stack([np.load(self.resolve(p)).astype(np.float64) for p in df[self.feature_column]])
         Y = df[list(targets)].to_numpy(dtype=np.float64)
         meta = df.drop(columns=[c for c in targets if c in df.columns])
         return Data(X=X, Y=Y, targets=list(targets), ids=df[self.id_column].to_numpy(), meta=meta)
 
-    def _load_vector(self, row):
-        vec = np.load(self.resolve(row[self.feature_column])).astype(np.float64)
+    def clean(self, X, meta):
+        """NaN -> 0, then (edge_mask: dropped_parcels) zero every edge touching a dropped parcel."""
+        X = np.nan_to_num(np.asarray(X, dtype=np.float64), nan=0.0)
         if self.edge_mask == "none":
-            return np.nan_to_num(vec, nan=0.0)
-        mask = edge_validity_mask(parse_dropped_ids(row.get("dropped_parcel_ids")),
-                                  n_rois=n_rois_from_edges(len(vec)))
-        vec = np.nan_to_num(vec, nan=0.0)
-        vec[~mask] = 0.0
-        return vec
+            return X
+        n_rois = n_rois_from_edges(X.shape[1])
+        for i, field in enumerate(meta["dropped_parcel_ids"] if "dropped_parcel_ids" in meta else []):
+            X[i, ~edge_validity_mask(parse_dropped_ids(field), n_rois=n_rois)] = 0.0
+        return X

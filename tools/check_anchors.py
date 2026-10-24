@@ -24,6 +24,8 @@ EXPECTED = {
                           ("viq", "r2", "mean", -0.652), ("viq", "r2", "sd_sample", 0.507),
                           ("piq", "r2", "mean", -0.559), ("piq", "r2", "sd_sample", 0.444),
                           ("fiq", "pearson_r", "mean", 0.151)],
+    "A5_cpm_kfold_infold_combat": [("mmse_mmscore", "r2", "mean", 0.019), ("mmse_mmscore", "r2", "sd_pop", 0.030),
+                                   ("adas_total13", "r2", "mean", 0.088), ("adas_total13", "r2", "sd_pop", 0.056)],
     "A6_logistic_abide_dx_loso": [("dx_autism", "auc", "mean", 0.687), ("dx_autism", "auc", "sd_sample", 0.110)],
 }
 

@@ -14,5 +14,6 @@ $PY tools/make_adni_adas11_targets.py
 for c in configs/anchors/*.yaml; do
   echo "=== $c"; $PY -m mm_neuro.runner "$c" 2>&1 | grep -v " train=" || echo "RUN FAILED: $c"
 done
+echo "=== A5 in-fold ComBat vs stored harmonized features"; $PY tools/check_combat_anchor.py
 echo "=== unit tests"; $PY -m pytest -q -p no:cacheprovider
 echo "=== anchor comparison"; $PY tools/check_anchors.py
