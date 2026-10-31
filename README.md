@@ -78,3 +78,23 @@ with its published value:
 - in-fold ComBat against the stored harmonized features.
 
 Every check must print `ok`. Run it after any change to the core.
+
+## Citation
+
+If you use mm-neuro in your research, please cite:
+
+```bibtex
+@software{bhat_mmneuro_2026,
+  author  = {Bhat, Sheethal},
+  title   = {mm-neuro},
+  year    = {2026},
+  version = {0.1.0},
+  url     = {https://github.com/sheethalb/mmneuro}
+}
+```
+
+A paper describing mm-neuro is in preparation.
+
+## License
+
+Apache-2.0. See `LICENSE` and `NOTICE`. Copyright 2026 Sheethal Bhat, Pattern Recognition Lab, FAU Erlangen-Nürnberg.

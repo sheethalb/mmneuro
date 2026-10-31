@@ -1,13 +1,28 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "mm-neuro"
 version = "0.1.0"
 description = "Lightweight, config-driven evaluation harness for neuroimaging phenotype prediction"
+readme = "README.md"
+authors = [{ name = "Sheethal Bhat" }]
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.10"
 dependencies = ["numpy", "pandas", "scipy", "scikit-learn", "pyyaml", "matplotlib"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Medical Science Apps.",
+]
+
+[project.urls]
+Homepage = "https://github.com/sheethalb/mmneuro"
+Repository = "https://github.com/sheethalb/mmneuro"
+Citation = "https://github.com/sheethalb/mmneuro/blob/main/CITATION.cff"
 
 [project.scripts]
 mm-neuro = "mm_neuro.cli:main"
