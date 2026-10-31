@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mm-neuro"
-version = "0.1.0"
+version = "0.1.1"
 description = "Lightweight, config-driven evaluation harness for neuroimaging phenotype prediction"
 readme = "README.md"
 authors = [{ name = "Sheethal Bhat" }]

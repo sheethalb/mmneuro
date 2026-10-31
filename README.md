@@ -88,7 +88,7 @@ If you use mm-neuro in your research, please cite:
   author  = {Bhat, Sheethal},
   title   = {mm-neuro},
   year    = {2026},
-  version = {0.1.0},
+  version = {0.1.1},
   url     = {https://github.com/sheethalb/mmneuro}
 }
 ```
