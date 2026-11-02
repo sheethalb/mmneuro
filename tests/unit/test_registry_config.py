@@ -39,7 +39,8 @@ def test_load_config_merges_dataset_file_and_defaults(tmp_path):
         "protocol": {"type": "kfold"}, "output_dir": "work_dirs/exp",
     })
     cfg = load_config(cfg_path)
-    assert cfg["dataset"] == {"type": "manifest", "n_rois": 400, "id_column": "subject_id"}
+    assert cfg["dataset"] == {"type": "manifest", "n_rois": 400, "id_column": "subject_id",
+                              "path_root": str(tmp_path)}  # unset path_root defaults to the project root
     assert cfg["harmonizer"] == {"type": "none"}
     assert cfg["output_dir"] == str(tmp_path / "work_dirs" / "exp")
     assert cfg["log_dir"] == str(tmp_path / "work_dirs" / "exp" / "logs")
