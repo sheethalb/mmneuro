@@ -37,5 +37,12 @@ class Classification(Task):
         super().__init__(targets, joint_targets)
         self.threshold = threshold
 
+    def check_targets(self, Y, targets):
+        for j, t in enumerate(targets):
+            vals = np.unique(Y[~np.isnan(Y[:, j]), j])
+            if not set(vals.tolist()) <= {0.0, 1.0}:
+                raise ValueError(f"classification target {t!r} must be coded 0/1; found values "
+                                 f"{vals[:6].tolist()}{' ...' if len(vals) > 6 else ''}")
+
     def metrics(self, y_true, y_pred):
         return classification_metrics(y_true, y_pred, threshold=self.threshold)

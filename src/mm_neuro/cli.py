@@ -41,6 +41,9 @@ def cmd_check(args):
     if task.name not in type(model).supported_tasks:
         raise SystemExit(f"model {cfg['model']['type']!r} does not support task {task.name!r}")
     columns = list(harmonizer.required_columns) + [s["column"] for s in cfg["stratify"]]
+    for fcfg in cfg["features"]:  # the same columns the runner loads
+        columns += list(build("feature", fcfg).requires)
+    columns = list(dict.fromkeys(columns))
     data, split = next(iter(protocol.splits(dataset, task.target_groups()[0], columns=columns)))
     print(f"config ok: {args.config}")
     print(f"  dataset   {cfg['dataset']['type']}: {len(data.ids)} subjects, {data.X.shape[1]} features")

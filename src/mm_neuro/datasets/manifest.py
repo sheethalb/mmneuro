@@ -41,6 +41,15 @@ def n_rois_from_edges(n_edges):
     return n
 
 
+def check_unique_ids(df, id_column, name):
+    """Raise if `id_column` repeats: a repeated subject is scored twice under k-fold and can sit
+    in its own training set under LOOCV, LOSO and the power curve."""
+    dup = df[id_column].duplicated()
+    if dup.any():
+        raise ValueError(f"{name}: {int(dup.sum())} repeated {id_column} values, "
+                         f"e.g. {df.loc[dup, id_column].head(3).tolist()}")
+
+
 @register("dataset", "manifest")
 class ManifestDataset(Dataset):
     """
@@ -98,7 +107,9 @@ class ManifestDataset(Dataset):
 
     def table(self, fold=None):
         """The merged per-subject table (before loading feature vectors)."""
-        df = pd.read_csv(self.resolve(self.features_manifest.format(fold=fold)))
+        path = self.resolve(self.features_manifest.format(fold=fold))
+        df = pd.read_csv(path)
+        check_unique_ids(df, self.id_column, path)
         if self.exclude_column and self.exclude_column in df.columns:
             df = df[~df[self.exclude_column].fillna(False).astype(bool)].reset_index(drop=True)
         if self.full_coverage_n_rois is not None:
@@ -116,6 +127,7 @@ class ManifestDataset(Dataset):
             tab = pd.read_csv(self.resolve(t))
             cols = [c for c in needed if c in tab.columns]
             if cols:
+                check_unique_ids(tab, self.id_column, self.resolve(t))
                 # a table supplying a target restricts to its subjects; one supplying only other
                 # columns (covariates, strata) must not drop anyone
                 how = "inner" if any(c in targets for c in cols) else "left"
@@ -127,6 +139,7 @@ class ManifestDataset(Dataset):
             df[name] = df[d["from"]].astype(str).str.extract(d["regex"], expand=False)
         if self.require_columns:
             df = df.dropna(subset=self.require_columns).reset_index(drop=True)
+        check_unique_ids(df, self.id_column, "merged subject table")
         if self.order_by_table:
             first = pd.read_csv(self.resolve(self.tables[0]), usecols=[self.id_column])[self.id_column]
             rank = {sid: i for i, sid in enumerate(first)}

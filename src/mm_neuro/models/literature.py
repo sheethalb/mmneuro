@@ -1,6 +1,8 @@
 """Literature methods. Each wraps fit/predict functions copied unchanged from rsfmri `sota/`
 (now in `models/_impl/`), with the same config keys and defaults as rsfmri's fc_repro_harness."""
 
+import logging
+
 import numpy as np
 from sklearn.cross_decomposition import PLSRegression
 from sklearn.linear_model import Ridge
@@ -22,6 +24,9 @@ from mm_neuro.registry import register
 def _require_val(name, X_val, y_val):
     if X_val is None or y_val is None:
         raise ValueError(f"{name} needs a validation split for model selection")
+    if np.ptp(np.asarray(y_val, dtype=float)) == 0:
+        raise ValueError(f"{name}: the validation target is constant (one class), so no candidate "
+                         f"can be scored for model selection")
 
 
 @register("model", "cpm")
@@ -140,6 +145,9 @@ class RidgeModel(Model):
         scaler = StandardScaler().fit(X_train)
         Xtr = scaler.transform(X_train)
         best_alpha = alpha_grid[0]
+        if (X_val is None or y_val is None) and len(alpha_grid) > 1:
+            logging.getLogger("mm_neuro").warning(
+                f"ridge: no validation set, so alpha was not selected; using the first grid value alpha={best_alpha}")
         if X_val is not None and y_val is not None and len(alpha_grid) > 1:
             Xv = scaler.transform(X_val)
             best_r2 = -np.inf
@@ -149,6 +157,7 @@ class RidgeModel(Model):
                     best_alpha, best_r2 = a, r2
         self.state = {"scaler": scaler, "model": Ridge(alpha=best_alpha).fit(Xtr, y_train),
                       "alpha": best_alpha}
+        self.selected = {"alpha": best_alpha}
         return self
 
     def predict(self, X_test):
@@ -179,6 +188,8 @@ class GicaLogReg(Model):
             auc = roc_auc_score(y_val, model.predict_proba(X_val[:, idx])[:, 1])
             if auc > best_auc:
                 best_auc, best = auc, (idx, model, n)
+        if best is None:
+            raise ValueError("gica_logreg: no feature count could be scored on the validation set")
         self.state = best
         self.selected_n_features = best[2]
         return self

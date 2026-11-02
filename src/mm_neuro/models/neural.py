@@ -185,6 +185,8 @@ class _Neural(Model):
                 patience_left -= 1
                 if patience_left <= 0:
                     break
+        if best_state is None:
+            raise ValueError("neural model: no epoch gave a finite validation loss, so there is no best state")
         self.encoder.load_state_dict(best_state["encoder"])
         self.decoder.load_state_dict(best_state["decoder"])
         self.best_val_loss = best_val

@@ -61,7 +61,7 @@ def pred_vs_true(outputs, task, fig_dir):
             ax.plot([lo, hi], [lo, hi], color="grey", linewidth=0.8)
             ax.set_xlabel(f"true {target}")
             ax.set_ylabel(f"predicted {target}")
-        ax.set_title(target)
+        ax.set_title(f"{target}: pooled out-of-group predictions")
         paths.append(_save(fig, fig_dir, f"pred_vs_true_{target}"))
     return paths
 

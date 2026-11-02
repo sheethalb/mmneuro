@@ -40,8 +40,10 @@ figures:    [group_metrics, pred_vs_true, strata]
 output_dir: work_dirs/cpm_adni_kfold     # log_dir and fig_dir default to logs/ and figures/ inside
 ```
 
-Relative paths resolve against this project's root. Paths inside a dataset (manifests, split files
-and per-subject files) resolve against the dataset's `path_root`.
+Relative paths resolve against this project's root (the nearest folder above the config holding a
+`pyproject.toml`), or against the config's own folder outside a project. Paths inside a dataset
+(manifests, split files and per-subject files) resolve against the dataset's `path_root`, which
+defaults to that same folder.
 
 ## What a run writes
 
@@ -88,7 +90,7 @@ If you use mm-neuro in your research, please cite:
   author  = {Bhat, Sheethal},
   title   = {mm-neuro},
   year    = {2026},
-  version = {0.1.1},
+  version = {0.1.2},
   url     = {https://github.com/sheethalb/mmneuro}
 }
 ```

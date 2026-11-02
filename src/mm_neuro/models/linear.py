@@ -1,5 +1,7 @@
 """Linear baselines for classification."""
 
+import logging
+
 import numpy as np
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
@@ -22,6 +24,12 @@ class Logistic(Model):
         grid = list(self.cfg.get("C_grid", C_GRID))
         max_iter = self.cfg.get("max_iter", 2000)
         best = grid[0]
+        log = logging.getLogger("mm_neuro")
+        if X_val is None or y_val is None:
+            log.warning(f"logistic: no validation set, so C was not selected; using the first grid value C={best}")
+        elif len(set(y_val)) < 2:
+            log.warning(f"logistic: the validation set has one class, so C was not selected; "
+                        f"using the first grid value C={best}")
         if X_val is not None and y_val is not None:
             sc = StandardScaler().fit(X_train)
 
@@ -34,6 +42,7 @@ class Logistic(Model):
         scaler = StandardScaler().fit(X_train)
         self.state = (scaler, LogisticRegression(C=best, max_iter=max_iter).fit(scaler.transform(X_train), y_train))
         self.selected_C = best
+        self.selected = {"C": best}
         return self
 
     def predict(self, X_test):

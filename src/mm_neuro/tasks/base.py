@@ -17,6 +17,9 @@ class Task(ABC):
         """Lists of targets loaded together: one group if joint, else one per target."""
         return [self.targets] if self.joint_targets else [[t] for t in self.targets]
 
+    def check_targets(self, Y, targets):
+        """Raise if loaded target values are invalid for this task. Default: no check."""
+
     @abstractmethod
     def metrics(self, y_true, y_pred):
         """dict of metric name -> float for one set of predictions."""

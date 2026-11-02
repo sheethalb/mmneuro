@@ -4,6 +4,9 @@ Each reproduces its rsfmri fc_repro_harness / sota counterpart: the same subject
 assignment, validation selection and random seeds.
 """
 
+import logging
+from collections import Counter
+
 import numpy as np
 import pandas as pd
 from sklearn.model_selection import KFold as SKKFold
@@ -11,6 +14,20 @@ from sklearn.model_selection import train_test_split
 
 from mm_neuro.protocols.base import Protocol, Split, has_targets
 from mm_neuro.registry import register
+
+ROLES = ("train", "val", "test")
+
+
+def _check_split_labels(labels, ids, source):
+    """Reject labels other than train/val/test and subjects listed more than once."""
+    roles = pd.Series(labels).dropna().astype(str)
+    bad = sorted(set(roles) - set(ROLES))
+    if bad:
+        raise ValueError(f"{source}: unknown split labels {bad}; expected train, val, test")
+    dup = pd.Series(ids).duplicated()
+    if dup.any():
+        raise ValueError(f"{source}: {int(dup.sum())} subjects listed more than once, "
+                         f"e.g. {pd.Series(ids)[dup].head(3).tolist()}")
 
 
 @register("protocol", "kfold")
@@ -27,20 +44,38 @@ class KFold(Protocol):
         self.split_column = split_column
 
     def splits(self, dataset, targets, columns=()):
+        log = logging.getLogger("mm_neuro")
         cached = None
         per_fold = "{fold}" in getattr(dataset, "features_manifest", "")
+        tested, labelled = Counter(), set()
         for k in self.folds:
             data = dataset.load(targets, fold=k, columns=columns) if per_fold or cached is None else cached
             cached = data
             if self.splits_template is None:
+                _check_split_labels(data.meta[self.split_column], data.ids, f"fold {k} column {self.split_column!r}")
                 label = dict(zip(data.ids, data.meta[self.split_column]))
             else:
-                sp = pd.read_csv(dataset.resolve(self.splits_template.format(fold=k)))
+                path = dataset.resolve(self.splits_template.format(fold=k))
+                sp = pd.read_csv(path)
+                _check_split_labels(sp[self.split_column], sp[dataset.id_column], path)
                 label = dict(zip(sp[dataset.id_column], sp[self.split_column]))
             lab = np.array([label.get(i) for i in data.ids], dtype=object)
-            idx = {s: np.where(lab == s)[0] for s in ("train", "val", "test")}
+            idx = {s: np.where(lab == s)[0] for s in ROLES}
+            n_unlabelled = len(lab) - sum(len(v) for v in idx.values())
+            if n_unlabelled:
+                log.info(f"fold {k}: {n_unlabelled} loaded subjects have no split label and are left out")
+            labelled |= {i for i, l in zip(data.ids, lab) if l in ROLES}
+            tested.update(data.ids[idx["test"]])
             yield data, Split(name=f"fold{k}", group=f"fold{k}", train=idx["train"],
                               val=idx["val"] if len(idx["val"]) else None, test=idx["test"])
+        twice = [i for i, c in tested.items() if c > 1]
+        if twice:
+            log.warning(f"k-fold: {len(twice)} subjects are in more than one fold's test set, "
+                        f"e.g. {twice[:3]}; folds are not disjoint")
+        never = labelled - set(tested)
+        if never:
+            log.warning(f"k-fold: {len(never)} labelled subjects are never in a test set over folds "
+                        f"{self.folds}, e.g. {sorted(never)[:3]}")
 
 
 @register("protocol", "loocv")

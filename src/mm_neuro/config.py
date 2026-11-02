@@ -6,7 +6,9 @@ figures, log_dir, fig_dir, seed, seeds (one protocol run per model seed).
 
 `dataset.file` may point to a separate dataset YAML; its keys are merged under the inline ones
 (inline keys win). Relative paths in a config (`dataset.file`, `output_dir`, `log_dir`, `fig_dir`)
-resolve against the mm-neuro project root, the nearest parent folder holding `pyproject.toml`.
+resolve against the mm-neuro project root, the nearest parent folder holding `pyproject.toml`, or
+the config's own folder when there is none. A manifest dataset without `path_root` gets the same
+folder as its `path_root`, so its paths no longer depend on the working directory.
 """
 
 import os
@@ -23,7 +25,7 @@ def project_root(start):
             return d
         parent = os.path.dirname(d)
         if parent == d:
-            raise FileNotFoundError(f"no pyproject.toml above {start}; cannot resolve relative paths")
+            return os.path.dirname(os.path.abspath(start))  # no project: the config's own folder
         d = parent
 
 
@@ -43,6 +45,8 @@ def load_config(path):
     if "file" in dataset:
         with open(_resolve(root, dataset.pop("file"))) as fh:
             dataset = {**(yaml.safe_load(fh) or {}), **dataset}
+    if dataset.get("type") == "manifest":
+        dataset.setdefault("path_root", root)
     cfg["dataset"] = dataset
 
     cfg.setdefault("harmonizer", {"type": "none"})

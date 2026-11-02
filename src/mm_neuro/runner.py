@@ -108,8 +108,12 @@ def split_features(cfg, dataset, data, split, cache):
     """Steps 1-3 for one split: the model-ready feature matrix for every row of `data`. Cached
     when nothing depends on the split (no harmonizer, no feature extractors)."""
     static = cfg["harmonizer"]["type"] == "none" and not cfg["features"]
-    if static and ("static", id(data)) in cache:
-        return cache[("static", id(data))]
+    if static:
+        # keyed by identity with the Data object held, not by id(): a freed fold's id() can be
+        # reused by the next fold's Data, which would return the earlier fold's features
+        hit = cache.get("static")
+        if hit is not None and hit[0] is data:
+            return hit[1]
     X = data.X
     n_own = X.shape[1]
     if cfg["features"]:
@@ -123,7 +127,7 @@ def split_features(cfg, dataset, data, split, cache):
         X = np.hstack([dataset.clean(X[:, :n_own], data.meta), X[:, n_own:]])
     X = np.nan_to_num(X, nan=0.0)
     if static:
-        cache[("static", id(data))] = X
+        cache["static"] = (data, X)
     return X
 
 
@@ -136,7 +140,9 @@ def predict_all(cfg, dataset, task, protocol, log):
     rows, cache = [], {}
     for targets in task.target_groups():
         for data, split in protocol.splits(dataset, targets, columns=list(dict.fromkeys(columns))):
+            task.check_targets(data.Y, targets)
             X = split_features(cfg, dataset, data, split, cache)
+            selected = {}
             ok = ~np.isnan(data.Y).any(axis=1)  # subjects with every target of this group
             tr, te = split.train[ok[split.train]], split.test[ok[split.test]]
             va = None if split.val is None else split.val[ok[split.val]]
@@ -147,17 +153,22 @@ def predict_all(cfg, dataset, task, protocol, log):
                 model = build("model", cfg["model"])
                 model.fit(X[tr], data.Y[tr], None if va is None else X[va], None if va is None else data.Y[va])
                 preds = np.asarray(model.predict(X[te])).reshape(len(te), len(targets))
+                if getattr(model, "selected", None):
+                    selected["all targets"] = model.selected
             for j, target in enumerate(targets):
                 if preds is None:
                     model = build("model", cfg["model"])
                     model.fit(X[tr], data.Y[tr, j], None if va is None else X[va],
                               None if va is None else data.Y[va, j])
+                    if getattr(model, "selected", None):
+                        selected[target] = model.selected
                 y_hat = model.predict(X[te]) if preds is None else preds[:, j]
                 for sid, yt, yp, st in zip(data.ids[te], data.Y[te, j], y_hat, strata):
                     rows.append({"target": target, "group": split.group, "level": split.level,
                                  "split": split.name, "subject_id": sid, "y_true": yt, "y_pred": yp, **st})
             log.info(f"{split.name}: train={len(tr)} (harmonizer/features: {len(split.train)}) "
-                     f"val={0 if va is None else len(va)} test={len(te)}")
+                     f"val={0 if va is None else len(va)} test={len(te)}"
+                     + (f" selected {selected}" if selected else ""))
     return pd.DataFrame(rows)
 
 
@@ -214,6 +225,9 @@ def run(config_path):
     dataset = build("dataset", cfg["dataset"])
     task = build("task", cfg["task"])
     protocol = build("protocol", cfg["protocol"])
+    if cfg["stats"] and task.name != "regression":
+        raise ValueError(f"stats {[_stat_spec(e)[0] for e in cfg['stats']]} are R^2/Pearson statistics of "
+                         f"continuous predictions; they are not defined for a {task.name} task")
     model_cls = get("model", cfg["model"]["type"])
     if task.name not in model_cls.supported_tasks:
         raise ValueError(f"model {cfg['model']['type']!r} supports {model_cls.supported_tasks}, "
@@ -247,8 +261,10 @@ def run(config_path):
         for level, m in s.items():
             if level != "stats":
                 pm = task.primary_metric
-                log.info(f"{target} [{level}]: {pm} {m[pm]['mean']:.3f} "
-                         f"(sd_pop {m[pm]['sd_pop']:.3f}, n_groups {m[pm]['n_groups']})")
+                sd_s = m[pm]["sd_sample"]
+                log.info(f"{target} [{level}]: mean {pm} over {m[pm]['n_groups']} groups {m[pm]['mean']:.3f} "
+                         f"(sd_pop {m[pm]['sd_pop']:.3f}, sd_sample "
+                         f"{'n/a' if sd_s is None else format(sd_s, '.3f')}); pooled metrics are in figures")
     return summary
 
 
