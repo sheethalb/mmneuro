@@ -1,0 +1,20 @@
+# Dementia vs CN, ADNI (ismrm_journals scripts/phase6_stats.py, job 5064678). Covariates come from the
+# project's subject table; every ignition measure in it is replaced by the mm-neuro values.
+table: /home/woody/iwi5/iwi5145h/MRI/ismrm_journals/results/phase6/phase6_subject_table.csv
+measures_table: /home/woody/iwi5/iwi5145h/MRI/mm-neuro/work_dirs/paper/ignition/adni/subject_measures.csv
+group: {column: diagnosis, positive: Dementia, negative: CN}
+measures: [meta_event_whole, meta_event_dmn, meta_event_sn, ign_event_whole, ign_event_dmn, ign_event_sn, hier_event, meta_phase_whole, meta_phase_dmn, meta_phase_sn, ign_phase_whole, ign_phase_dmn, ign_phase_sn, hier_phase]
+models:
+  M1: {covariates: [age, sex, mean_fd, tr_tr3, tr_tr0607, tr_tr15]}
+  M2: {covariates: [age, sex, mean_fd, tr_tr3, tr_tr0607, tr_tr15, education, pct_censored, n_frames_retained]}
+  M3: {covariates: [age, sex, mean_fd, tr_tr3, tr_tr0607, tr_tr15, education, pct_censored, n_frames_retained], site_column: site}
+  M4: {covariates: [age, sex, mean_fd, tr_tr3, tr_tr0607, tr_tr15, education, pct_censored, n_frames_retained, hippo_icv, mean_thickness]}
+  M2_events: {covariates: [age, sex, mean_fd, tr_tr3, tr_tr0607, tr_tr15, education, pct_censored, n_frames_retained, median_events]}
+  M1_kuramoto: {covariates: [age, sex, mean_fd, tr_tr3, tr_tr0607, tr_tr15, metastability_global]}
+n_permutations: 5000
+seed: 0
+strata: {column: tr_group, values: [tr3, tr0607, tr15], measures: [meta_event_whole, meta_event_dmn, ign_event_whole]}
+spearman: {measures: [meta_event_whole, meta_phase_whole, ign_event_whole, meta_event_dmn], with: [metastability_global, metastability_Default, metastability_SalVentAttn]}
+partial_r: {within: {diagnosis: [CN, MCI]}, target: PHC_CENTILOIDS, covariates: [age, sex, mean_fd, tr_tr3, tr_tr0607, tr_tr15, education, pct_censored, n_frames_retained], measures: [meta_event_whole, meta_event_dmn, meta_event_sn, ign_event_whole, ign_event_dmn, ign_event_sn, hier_event, meta_phase_whole, meta_phase_dmn, meta_phase_sn, ign_phase_whole, ign_phase_dmn, ign_phase_sn, hier_phase]}
+size_null: {nodes_dir: /home/woody/iwi5/iwi5145h/MRI/mm-neuro/work_dirs/paper/ignition/adni/subjects, key: meta_event, labels_file: /home/woody/iwi5/iwi5145h/MRI/rsfmri/data/atlases/conn/Schaefer2018_200Parcels_7Networks_order_FSLMNI152_2mm.txt, covariates: [age, sex, mean_fd, tr_tr3, tr_tr0607, tr_tr15], sets: {dmn: Default, sn: SalVentAttn}, require: [meta_event_dmn, meta_event_sn], n_draws: 1000, seed: 4}
+output_dir: /home/woody/iwi5/iwi5145h/MRI/mm-neuro/work_dirs/paper/ignition/adni_compare

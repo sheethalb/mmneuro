@@ -1,0 +1,8 @@
+# Atlas swap (aal): only the features manifest differs from configs/paper/adni_kfold. rsfmri: sota/ATLAS_SENSITIVITY_COMPARISON.md
+# rsfmri sota/runs_adcn/svr_aal_fold{k}
+dataset:  {file: configs/datasets/adni_full.yaml, features_manifest: "data/features_manifest_aal_combat_fold{fold}.csv"}
+model:    {type: svr}
+task:     {type: regression, targets: [mmse_mmscore, adas_total13]}
+protocol: {type: kfold, splits: "splits/split_cv_fold{fold}.csv"}
+stats:    [{type: bootstrap_ci}, {type: permutation_pearson}]
+output_dir: work_dirs/paper/atlas/aal_svr

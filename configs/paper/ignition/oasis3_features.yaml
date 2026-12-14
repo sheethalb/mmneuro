@@ -1,0 +1,12 @@
+# Intrinsic ignition per subject, OASIS-3 dementia (CDR >= 1) and CN (CDR 0)
+# (ismrm_journals scripts/phase5_oasis3_secondary.py S5, job 4929489).
+manifest: "/home/woody/iwi5/iwi5145h/MRI/rsfmri/data/features_manifest_oasis3_schaefer200_ts_chunks/*.csv"
+id_split: "_"
+subjects: /home/woody/iwi5/iwi5145h/MRI/ismrm_journals/results/phase5/oasis3_subject_measures.csv
+subject_filter: {group: [Dementia, CN]}
+labels_file: /home/woody/iwi5/iwi5145h/MRI/rsfmri/data/atlases/conn/Schaefer2018_200Parcels_7Networks_order_FSLMNI152_2mm.txt
+networks: {dmn: Default, sn: SalVentAttn}
+tr: 2.0
+window: 4
+min_events: 3
+output_dir: /home/woody/iwi5/iwi5145h/MRI/mm-neuro/work_dirs/paper/ignition/oasis3

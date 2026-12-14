@@ -1,0 +1,12 @@
+# Dementia vs CN, OASIS-3, whole-brain event node-metastability (S5; ismrm_journals
+# scripts/phase5_oasis3_secondary.py, job 4929489). ign_meta_event_whole is replaced by the mm-neuro value.
+table: /home/woody/iwi5/iwi5145h/MRI/ismrm_journals/results/phase5/secondary_subject_measures.csv
+measures_table: /home/woody/iwi5/iwi5145h/MRI/mm-neuro/work_dirs/paper/ignition/oasis3/subject_measures.csv
+rename_measures: {meta_event_whole: ign_meta_event_whole}
+group: {column: group, positive: Dementia, negative: CN}
+measures: [ign_meta_event_whole]
+models:
+  S5: {covariates: [age, sex, mean_fd, education, pct_censored, n_frames_retained, sc_mmr, sc_vida, sc_other]}
+n_permutations: 5000
+seed: 0
+output_dir: /home/woody/iwi5/iwi5145h/MRI/mm-neuro/work_dirs/paper/ignition/oasis3_compare

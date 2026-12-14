@@ -16,7 +16,9 @@ encoders get the adjacency rebuilt per subject, as pipeline/dataset.py did with 
 
 Config: encoder {name: fc_mlp|fc_gnn|fc_gnn_attn|fc_gnn_sparse, d_embed, hidden, dropout[, topk]},
 decoder {hidden, dropout}, train {batch_size, lr, weight_decay, epochs, patience[, huber_delta]},
-train_dropout_n_parcels (default 0), n_covariates (default 0), seed (set per run by `seeds:`).
+train_dropout_n_parcels (default 0), n_covariates (default 0), seed (set per run by `seeds:`),
+severity_oversample_alpha (default 0; needs target_names: [mmse_mmscore, adas_total13], the task's
+targets in that order).
 """
 
 import copy
@@ -158,7 +160,18 @@ class _Neural(Model):
             encoder = M.FCMLPEncoder(n_features=train_ds[0]["x"].shape[0], **enc_cfg)
         else:
             encoder = GRAPH_ENCODERS[name](n_rois=train_ds.n_rois, **enc_cfg)
-        train_loader = DataLoader(train_ds, batch_size=tr["batch_size"], shuffle=True)
+        sampler = None
+        alpha = self.cfg.get("severity_oversample_alpha", 0.0)
+        if alpha > 0:
+            # rsfmri study1/train_fc_mlp_v1.py --severity-oversample-alpha: draw training subjects with
+            # weight 1 + alpha * max(severity, 0), severity = mean(-z_mmse, z_adas) on standardized targets
+            if list(self.cfg.get("target_names", [])) != ["mmse_mmscore", "adas_total13"]:
+                raise ValueError("severity_oversample_alpha needs targets [mmse_mmscore, adas_total13] in that order")
+            severity = (-y_train[:, 0] + y_train[:, 1]) / 2.0
+            weight = 1.0 + alpha * np.maximum(severity, 0.0)
+            sampler = torch.utils.data.WeightedRandomSampler(torch.from_numpy(weight), num_samples=len(train_ds),
+                                                             replacement=True)
+        train_loader = DataLoader(train_ds, batch_size=tr["batch_size"], shuffle=sampler is None, sampler=sampler)
         val_loader = DataLoader(val_ds, batch_size=tr["batch_size"])
         self.encoder = encoder.to(self.device)
         self.decoder = M.MLPRegressionDecoder(

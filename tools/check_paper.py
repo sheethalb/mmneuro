@@ -54,6 +54,10 @@ FOLD_RUNS["adcn"] = {
     "plsr_discordance": "sota/runs_adcn/plsr_discordance_fold{k}",
     "gica_llsr": "sota/runs_adcn/gica_llsr_fold{k}",
 }
+FOLD_RUNS["atlas"] = {f"{tag}_{m}": f"sota/runs_adcn/{m}_{atlas}_fold{{k}}"
+                      for atlas, tag in (("aal", "aal"), ("schaefer400", "sch400"))
+                      for m in ("cpm", "svr", "plsr_accordance", "plsr_discordance")}
+FOLD_RUNS["pipeline"] = {"deepprep_gica_llsr": "sota/runs_adcn/gica_llsr_deepprep_fold{k}"}
 # group -> {mm-neuro run name: method label in rsfmri results/main_table_inference.csv}
 INFERENCE = {
     "adni_kfold": {"cpm_group": "CPM", "plsr_accordance": "PLSR accordance",
@@ -350,64 +354,170 @@ DEEP_RUNS = {
     "gcn_sparse_classify": "study7/runs_adcn_classify/fc_gnn_sparse_fixed",
 }
 
-if "deep" in groups:
-    # Neural models are stochastic. Criterion (user, 2026-10-24: "within seed noise"): for every
-    # target and paper metric, |mm-neuro fold mean - rsfmri fold mean| (each fold's value the mean
-    # over seeds 42/123/7, as the paper) must be <= the seed noise of the rsfmri runs: the sample SD
-    # over the 3 seeds within a fold, averaged over the 5 folds. Stored regression metrics are read
-    # from each run's test_metrics.json (what the paper used); classification metrics are computed
-    # from its test_predictions.csv at threshold 0.5 (logs/_audit_appendix_tables.py). Per-subject
-    # prediction differences are printed too: 0 would mean the original run was reproduced exactly.
-    from sklearn.metrics import balanced_accuracy_score, f1_score, recall_score, roc_auc_score
-    SEEDS = (42, 123, 7)
-    for run, base in DEEP_RUNS.items():
-        d = os.path.join(ROOT, "work_dirs/paper/deep", run)
-        if not os.path.exists(os.path.join(d, "per_group_metrics.csv")):
-            missing("deep", run); continue
-        pg, pred = pd.read_csv(os.path.join(d, "per_group_metrics.csv")), pd.read_csv(os.path.join(d, "predictions.csv"))
-        classify = "auc" in pg.columns
-        pairs = [("ad_label", m) for m in ("auc", "bal_acc", "f1", "recall")] if classify else \
-                [(t, m) for t in TARGETS for m in ("r2", "pearson_r")]
-        stored = {p: np.zeros((5, 3)) for p in pairs}
-        mine = {p: np.zeros((5, 3)) for p in pairs}
-        n_ok = n = 0
-        worst = 0.0
-        for k in range(5):
-            for j, seed in enumerate(SEEDS):
-                rd = os.path.join(R, f"{base}_fold{k}_seed{seed}")
-                st = pd.read_csv(os.path.join(rd, "test_predictions.csv"))
-                if classify:
-                    yhat = (st.prob_AD > 0.5).astype(int)
-                    want = {"auc": roc_auc_score(st.y_true, st.prob_AD), "bal_acc": balanced_accuracy_score(st.y_true, yhat),
-                            "f1": f1_score(st.y_true, yhat, zero_division=0), "recall": recall_score(st.y_true, yhat, zero_division=0)}
-                    stored_vals = {("ad_label", m): v for m, v in want.items()}
-                    pred_cols = {"ad_label": "prob_AD"}
-                else:
-                    tm = json.load(open(os.path.join(rd, "test_metrics.json")))
-                    stored_vals = {(t, m): tm[t][m] for t, m in pairs}
-                    pred_cols = {t: f"pred_{t}" for t in TARGETS}
-                for p in pairs:
-                    stored[p][k, j] = stored_vals[p]
-                    row = pg[(pg.group == f"fold{k}") & (pg.seed == seed) & (pg.target == p[0])]
-                    mine[p][k, j] = float(row[p[1]].iloc[0])
-                for t, col in pred_cols.items():
-                    m = pred[(pred.group == f"fold{k}") & (pred.seed == seed) & (pred.target == t)].set_index("subject_id")
+DEEP_GROUPS = {
+    "deep": DEEP_RUNS,
+    "atlas_deep": {"aal_fc_mlp": "study_cv/runs/fc_mlp_aal_fixed",
+                   "sch400_fc_mlp": "study_cv/runs/fc_mlp_schaefer400_fixed"},
+    # own pipeline vs the fixed rsfmri rerun; DeepPrep vs the rsfmri rerun after the 2026-10-07
+    # early-stopping fix (the 2026-08-20 *_deepprep runs predate it)
+    "pipeline_deep": {"own_fc_mlp_cov_severity": "study_cv/runs/fc_mlp_covariates_severity_alpha5.0_adcn_fixed",
+                      "deepprep_fc_mlp_cov_severity": "study_cv/runs/fc_mlp_covariates_severity_alpha5.0_deepprep_fixed"},
+}
+for deep_group in [g_ for g_ in DEEP_GROUPS if g_ in groups]:
+        # Neural models are stochastic. Criterion (user, 2026-10-24: "within seed noise"): for every
+        # target and paper metric, |mm-neuro fold mean - rsfmri fold mean| (each fold's value the mean
+        # over seeds 42/123/7, as the paper) must be <= the seed noise of the rsfmri runs: the sample SD
+        # over the 3 seeds within a fold, averaged over the 5 folds. Stored regression metrics are read
+        # from each run's test_metrics.json (what the paper used); classification metrics are computed
+        # from its test_predictions.csv at threshold 0.5 (logs/_audit_appendix_tables.py). Per-subject
+        # prediction differences are printed too: 0 would mean the original run was reproduced exactly.
+        from sklearn.metrics import balanced_accuracy_score, f1_score, recall_score, roc_auc_score
+        SEEDS = (42, 123, 7)
+        for run, base in DEEP_GROUPS[deep_group].items():
+            d = os.path.join(ROOT, "work_dirs/paper", deep_group, run)
+            if not os.path.exists(os.path.join(d, "per_group_metrics.csv")):
+                missing(deep_group, run); continue
+            pg, pred = pd.read_csv(os.path.join(d, "per_group_metrics.csv")), pd.read_csv(os.path.join(d, "predictions.csv"))
+            classify = "auc" in pg.columns
+            pairs = [("ad_label", m) for m in ("auc", "bal_acc", "f1", "recall")] if classify else \
+                    [(t, m) for t in TARGETS for m in ("r2", "pearson_r")]
+            stored = {p: np.zeros((5, 3)) for p in pairs}
+            mine = {p: np.zeros((5, 3)) for p in pairs}
+            n_ok = n = 0
+            worst = 0.0
+            for k in range(5):
+                for j, seed in enumerate(SEEDS):
+                    rd = os.path.join(R, f"{base}_fold{k}_seed{seed}")
+                    st = pd.read_csv(os.path.join(rd, "test_predictions.csv"))
+                    if classify:
+                        yhat = (st.prob_AD > 0.5).astype(int)
+                        want = {"auc": roc_auc_score(st.y_true, st.prob_AD), "bal_acc": balanced_accuracy_score(st.y_true, yhat),
+                                "f1": f1_score(st.y_true, yhat, zero_division=0), "recall": recall_score(st.y_true, yhat, zero_division=0)}
+                        stored_vals = {("ad_label", m): v for m, v in want.items()}
+                        pred_cols = {"ad_label": "prob_AD"}
+                    else:
+                        tm = json.load(open(os.path.join(rd, "test_metrics.json")))
+                        stored_vals = {(t, m): tm[t][m] for t, m in pairs}
+                        pred_cols = {t: f"pred_{t}" for t in TARGETS}
+                    for p in pairs:
+                        stored[p][k, j] = stored_vals[p]
+                        row = pg[(pg.group == f"fold{k}") & (pg.seed == seed) & (pg.target == p[0])]
+                        mine[p][k, j] = float(row[p[1]].iloc[0])
+                    for t, col in pred_cols.items():
+                        m = pred[(pred.group == f"fold{k}") & (pred.seed == seed) & (pred.target == t)].set_index("subject_id")
+                        n += 1
+                        n_ok += check(f"{run} fold{k} seed{seed} {t} same test subjects", float(set(m.index) == set(st.subject_id)), 1.0, 0)
+                        common = [s for s in st.subject_id if s in m.index]
+                        worst = max(worst, float(np.max(np.abs(m.loc[common, "y_pred"].to_numpy() - st.set_index("subject_id").loc[common, col].to_numpy()))))
+            lines = []
+            for p in pairs:
+                noise = float(np.mean(np.std(stored[p], axis=1, ddof=1)))
+                got, want = mine[p].mean(axis=1), stored[p].mean(axis=1)  # per fold, mean over seeds
+                n += 1
+                ok = check(f"{run} {p[0]} {p[1]} fold mean vs seed noise", float(got.mean()), float(want.mean()), noise)
+                n_ok += ok
+                lines.append(f"    {'ok  ' if ok else 'FAIL'} {p[0]:13s} {p[1]:9s} mm-neuro {got.mean():+.3f}+/-{got.std():.3f}  "
+                             f"rsfmri {want.mean():+.3f}+/-{want.std():.3f}  |diff| {abs(got.mean() - want.mean()):.3f}  seed noise {noise:.3f}")
+            print(f"{'ok  ' if n_ok == n else 'FAIL'} {deep_group}/{run:24s} {n_ok}/{n} checks; max per-subject |pred diff| {worst:.1e}"
+                  f"  <- rsfmri {base}_fold{{k}}_seed{{S}}")
+            print("\n".join(lines))
+
+if "agreement" in groups:
+    # rsfmri results/traditional_fc_agreement/*.csv (scripts/traditional/fc_agreement.py, job 4947318) store
+    # values rounded to 3 decimals: mm-neuro's value, rounded the same way, must equal them.
+    g, run = "agreement", "pipelines_tr3_subset100"
+    d = os.path.join(ROOT, "work_dirs/paper", g, run)
+    src = os.path.join(R, "results/traditional_fc_agreement")
+    if not os.path.exists(os.path.join(d, "pairwise_agreement.csv")):
+        missing(g, run)
+    else:
+        for fname, key in (("pairwise_agreement.csv", ["pair"]), ("per_pipeline.csv", ["pipeline"]),
+                           ("network_blocks.csv", ["pair", "block"])):
+            mine = pd.read_csv(os.path.join(d, fname)).set_index(key)
+            want = pd.read_csv(os.path.join(src, fname)).set_index(key)
+            n_ok = n = 0
+            for idx in want.index:
+                for col in want.columns:
+                    w = want.loc[idx, col]
+                    if pd.isna(w):
+                        continue
                     n += 1
-                    n_ok += check(f"{run} fold{k} seed{seed} {t} same test subjects", float(set(m.index) == set(st.subject_id)), 1.0, 0)
-                    common = [s for s in st.subject_id if s in m.index]
-                    worst = max(worst, float(np.max(np.abs(m.loc[common, "y_pred"].to_numpy() - st.set_index("subject_id").loc[common, col].to_numpy()))))
-        lines = []
-        for p in pairs:
-            noise = float(np.mean(np.std(stored[p], axis=1, ddof=1)))
-            got, want = mine[p].mean(axis=1), stored[p].mean(axis=1)  # per fold, mean over seeds
+                    if isinstance(w, str):
+                        ok = str(mine.loc[idx, col]) == w
+                        checks_ok = check(f"{fname} {idx} {col} (text)", float(ok), 1.0, 0)
+                    else:
+                        checks_ok = check(f"{fname} {idx} {col}", round(float(mine.loc[idx, col]), 3), float(w), 1e-9)
+                    n_ok += checks_ok
+            report(g, f"{run}/{fname}", n_ok, n, f"results/traditional_fc_agreement/{fname}")
+
+if "ignition" in groups:
+    g = "ignition"
+    J = "/home/woody/iwi5/iwi5145h/MRI/ismrm_journals/results"
+    W = os.path.join(ROOT, "work_dirs/paper", g)
+    # per-subject node vectors, ADNI: every array of every subject (ismrm_journals job 4924774)
+    import glob as _glob
+    stored = {os.path.basename(f)[:-4]: f for f in _glob.glob(os.path.join(J, "phase6/subjects_min3/*.npz"))}
+    mine_f = {os.path.basename(f)[:-4]: f for f in _glob.glob(os.path.join(W, "adni/subjects/*.npz"))}
+    n = n_ok = 0
+    worst = 0.0
+    n += 1
+    n_ok += check("adni same subjects", float(set(stored) == set(mine_f)), 1.0, 0)
+    for sid in sorted(set(stored) & set(mine_f)):
+        a, b = np.load(stored[sid]), np.load(mine_f[sid])
+        for key in ("ign_event", "meta_event", "ign_phase", "meta_phase", "n_events", "n_samples"):
+            x, y = np.asarray(b[key], float), np.asarray(a[key], float)
+            same_nan = bool(np.array_equal(np.isnan(x), np.isnan(y)))
+            diff = float(np.nanmax(np.abs(x - y))) if np.isfinite(x).any() else 0.0
+            worst = max(worst, diff)
             n += 1
-            ok = check(f"{run} {p[0]} {p[1]} fold mean vs seed noise", float(got.mean()), float(want.mean()), noise)
-            n_ok += ok
-            lines.append(f"    {'ok  ' if ok else 'FAIL'} {p[0]:13s} {p[1]:9s} mm-neuro {got.mean():+.3f}+/-{got.std():.3f}  "
-                         f"rsfmri {want.mean():+.3f}+/-{want.std():.3f}  |diff| {abs(got.mean() - want.mean()):.3f}  seed noise {noise:.3f}")
-        print(f"{'ok  ' if n_ok == n else 'FAIL'} deep/{run:24s} {n_ok}/{n} checks; max per-subject |pred diff| {worst:.1e}"
-              f"  <- rsfmri {base}_fold{{k}}_seed{{S}}")
-        print("\n".join(lines))
+            n_ok += check(f"adni {sid} {key}", float(same_nan and diff <= 1e-9), 1.0, 0)
+    report(g, "adni per-subject vectors", n_ok, n, f"ismrm_journals phase6/subjects_min3 ({len(stored)} subjects, max |diff| {worst:.1e})")
+    # OASIS-3 whole-brain event node-metastability per subject (job 4929489)
+    sec = pd.read_csv(os.path.join(J, "phase5/secondary_subject_measures.csv"))
+    sec = sec[sec.group.isin(["Dementia", "CN"])].set_index("subject_id")["ign_meta_event_whole"]
+    mo = pd.read_csv(os.path.join(W, "oasis3/subject_measures.csv")).set_index("subject_id")["meta_event_whole"]
+    n = n_ok = 0
+    for sid, w in sec.items():
+        n += 1
+        if sid not in mo.index:
+            n_ok += check(f"oasis3 {sid} present", float(pd.isna(w)), 1.0, 0)
+        else:
+            n_ok += check(f"oasis3 {sid}", float(mo[sid]), float(w), 1e-9)
+    report(g, "oasis3 per-subject meta_event_whole", n_ok, n, "ismrm_journals phase5/secondary_subject_measures.csv")
+    # group tests (job 5064678 ADNI; 4929489 OASIS-3)
+    gt = pd.read_csv(os.path.join(W, "adni_compare/group_tests.csv")).set_index(["model", "measure"])
+    st = pd.read_csv(os.path.join(J, "phase6/phase6_group_tests.csv")).set_index(["model", "measure"])
+    n = n_ok = 0
+    for idx, w in st.iterrows():
+        for mine_c, want_c, tol in (("n_pos", "n_dem", 0), ("n_neg", "n_cn", 0), ("d", "d", 1e-9), ("t", "t", 1e-8),
+                                    ("p_fl", "p_fl", 1e-12), ("p_fdr", "p_fdr", 1e-12)):
+            n += 1
+            n_ok += check(f"adni {idx} {mine_c}", float(gt.loc[idx, mine_c]), float(w[want_c]), tol)
+    report(g, "adni group tests (6 models x 14 measures)", n_ok, n, "phase6/phase6_group_tests.csv")
+    for mine_name, want_name, key, cols in (
+            ("strata.csv", "phase6_tr_strata.csv", ["stratum", "measure"], [("d", "d"), ("n_pos", "n_dem"), ("n_neg", "n_cn")]),
+            ("spearman.csv", "phase6_kuramoto_corr.csv", None, [("spearman", "spearman")]),
+            ("partial_r.csv", "phase6_amyloid.csv", None, [("partial_r", "partial_r"), ("p_fdr", "p_fdr"), ("n", "n")]),
+            ("size_null.csv", "phase6_size_null.csv", ["set"], [("t_obs", "t_obs"), ("null_mean", "null_mean"), ("p_two_sided", "p_two_sided")])):
+        mine = pd.read_csv(os.path.join(W, "adni_compare", mine_name))
+        want = pd.read_csv(os.path.join(J, "phase6", want_name))
+        if mine_name == "spearman.csv":
+            mine, want = mine.set_index(["measure", "with"]), want.set_index(["ignition_measure", "kuramoto_measure"])
+        elif mine_name == "partial_r.csv":
+            mine, want = mine.set_index(["within", "measure"]), want.set_index(["diagnosis", "measure"])
+        else:
+            mine, want = mine.set_index(key), want.set_index(key)
+        n = n_ok = 0
+        for idx in want.index:
+            for mc, wc in cols:
+                n += 1
+                n_ok += check(f"{mine_name} {idx} {mc}", float(mine.loc[idx, mc]), float(want.loc[idx, wc]), 1e-8)
+        report(g, f"adni {mine_name}", n_ok, n, f"phase6/{want_name}")
+    o3 = pd.read_csv(os.path.join(W, "oasis3_compare/group_tests.csv")).iloc[0]
+    w = pd.read_csv(os.path.join(J, "phase5/secondary_tests.csv")).query("analysis == 'S5_ignition'").iloc[0]
+    n_ok = sum(check(f"oasis3 S5 {a}", float(o3[a]), float(w[b]), tol) for a, b, tol in
+               (("n_pos", "n_a", 0), ("n_neg", "n_cn", 0), ("d", "d", 1e-9), ("t", "t", 1e-8), ("p_fl", "p_fl", 1e-12)))
+    report(g, "oasis3 S5 group test", n_ok, 5, "phase5/secondary_tests.csv S5_ignition")
 
 print(f"\n{checks - fails}/{checks} checks passed, {fails} failure(s)")
 sys.exit(1 if fails else 0)

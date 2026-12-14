@@ -1,0 +1,16 @@
+# FC agreement of four preprocessing pipelines on 100 TR 3.0 s AD/CN scans (50/50, sex-balanced).
+# rsfmri: sota/TRADITIONAL_PIPELINES_FC_AGREEMENT.md, scripts/traditional/fc_agreement.py (job 4947318).
+# Run: mm-neuro agree configs/paper/agreement/pipelines_tr3_subset100.yaml
+path_root: /home/woody/iwi5/iwi5145h/MRI/rsfmri
+subjects: data/trad_subset100_tr3.txt
+n_rois: 200
+networks: {labels_file: data/atlases/conn/Schaefer2018_200Parcels_7Networks_order_FSLMNI152_2mm.txt, field: 2}
+group: {table: /home/vault/iwi5/iwi5145h/ADNI/mri_rsfmri_multimodal/manifest.csv, column: diagnosis, positive: Dementia}
+motion: {type: fsl_par, path: "data/fsl_adcn550/{subject}/bold_mc.par"}
+pipelines:
+  ours:     {type: manifest, manifest: data/features_manifest.csv, column: fc_path}
+  conn:     {type: conn_roi, path: "data/conn_adcn550/{subject}/resultsROI_Subject001_Condition001.mat"}
+  fsl:      {type: roi_timeseries, path: "data/fsl_adcn550/{subject}/roi_ts.txt"}
+  deepprep: {type: manifest, manifest: data/features_manifest_deepprep.csv, column: fc_path}
+top_fraction: 0.05
+output_dir: /home/woody/iwi5/iwi5145h/MRI/mm-neuro/work_dirs/paper/agreement/pipelines_tr3_subset100

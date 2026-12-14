@@ -1,0 +1,6 @@
+# Preprocessing swap, AD/CN cohort: group ICA fitted per fold on DeepPrep data. rsfmri sota/runs_adcn/gica_llsr_deepprep_fold{k}
+dataset:  {file: configs/datasets/adni_full.yaml, features_manifest: "data/features_manifest_gica_deepprep_adcn_fold{fold}.csv", edge_mask: none}
+model:    {type: gica_llsr}
+task:     {type: regression, targets: [mmse_mmscore, adas_total13]}
+protocol: {type: kfold, splits: null}
+output_dir: work_dirs/paper/pipeline/deepprep_gica_llsr

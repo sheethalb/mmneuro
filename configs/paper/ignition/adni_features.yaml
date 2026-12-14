@@ -1,0 +1,9 @@
+# Intrinsic ignition per subject, ADNI (ismrm_journals scripts/phase6_ignition.py, job 4924774).
+manifest: /home/woody/iwi5/iwi5145h/MRI/rsfmri/data/features_manifest_v2.csv
+subjects: /home/woody/iwi5/iwi5145h/MRI/ismrm_journals/results/phase1/phase1_subject_measures.csv
+labels_file: /home/woody/iwi5/iwi5145h/MRI/rsfmri/data/atlases/conn/Schaefer2018_200Parcels_7Networks_order_FSLMNI152_2mm.txt
+networks: {dmn: Default, sn: SalVentAttn}
+tr: 2.0
+window: 4
+min_events: 3
+output_dir: /home/woody/iwi5/iwi5145h/MRI/mm-neuro/work_dirs/paper/ignition/adni
