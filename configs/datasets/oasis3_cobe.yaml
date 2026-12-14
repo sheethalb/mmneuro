@@ -1,0 +1,13 @@
+# OASIS-3 COBE port (rsfmri/study_cobe, OASIS-3 phase). Per-fold COBE / C=0 FC built by
+# rsfmri/scripts/build_cobe_fc_oasis3.py; features_manifest is set per config. Targets from oasis3_cohort.csv
+# (nearest UDS visit within 365 days; scripts/oasis3_step0.py, job 4947264). Paths relative to path_root.
+type: manifest
+name: oasis3_cobe
+path_root: /home/woody/iwi5/iwi5145h/MRI/rsfmri
+features_manifest: null
+tables:
+  - data/oasis3_cohort.csv          # mmse_mmscore, cdr_cdrsb, diagnosis, scanner
+id_column: subject_id
+feature_column: fc_path
+edge_mask: dropped_parcels
+exclude_column: excluded_qc

@@ -69,22 +69,37 @@ class XGBoostRegressor(Model):
 class RidgeABIDE(Model):
     """Standardized ridge, alpha from `alpha_grid` (default 1e2..1e6) by validation R^2, then
     refit (scaler and model) on train + validation: rsfmri scripts/abide_baselines.py and
-    abide_loso.py fit_predict (regression branch)."""
+    abide_loso.py fit_predict (regression branch).
+    `block_sizes` (optional): widths of the trailing feature blocks; the leading remainder is one
+    more block. After standardizing, each block is scaled by 1/sqrt(its width), so every block
+    carries the same total variance and a wide block (e.g. 19,900 FC edges) does not set the
+    shared penalty alone."""
+
+    def _weights(self, p):
+        sizes = list(self.cfg.get("block_sizes") or [])
+        if not sizes:
+            return np.ones(p)
+        lead = p - sum(sizes)
+        if lead < 0:
+            raise ValueError(f"block_sizes {sizes} sum to more than the {p} features")
+        sizes = ([lead] if lead else []) + sizes
+        return np.concatenate([np.full(n, 1 / np.sqrt(n)) for n in sizes])
 
     def fit(self, X_train, y_train, X_val=None, y_val=None):
         grid = list(self.cfg.get("alpha_grid", (1e2, 1e3, 1e4, 1e5, 1e6)))
+        w = self._weights(X_train.shape[1])
         sc = StandardScaler().fit(X_train)
         best = max(grid, key=lambda a: r2_score(
-            y_val, Ridge(alpha=a).fit(sc.transform(X_train), y_train).predict(sc.transform(X_val))))
+            y_val, Ridge(alpha=a).fit(sc.transform(X_train) * w, y_train).predict(sc.transform(X_val) * w)))
         X_all, y_all = np.concatenate([X_train, X_val]), np.concatenate([y_train, y_val])
         scaler = StandardScaler().fit(X_all)
-        self.state = (scaler, Ridge(alpha=best).fit(scaler.transform(X_all), y_all))
+        self.state = (scaler, w, Ridge(alpha=best).fit(scaler.transform(X_all) * w, y_all))
         self.selected_alpha = best
         return self
 
     def predict(self, X_test):
-        scaler, model = self.state
-        return model.predict(scaler.transform(X_test))
+        scaler, w, model = self.state
+        return model.predict(scaler.transform(X_test) * w)
 
 
 @register("model", "train_mean")

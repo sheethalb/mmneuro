@@ -1,0 +1,14 @@
+# ADNI MCI/Dementia with a same-visit NPI-Q total severity (tools/build_npiq_cohort.py), Schaefer-200
+# unharmonized FC (sites in LOSO are unseen, so no site harmonizer).
+# The cohort table supplies the target, so it restricts every config to the identical subject set.
+type: manifest
+name: adni_npiq_loso
+path_root: /home/woody/iwi5/iwi5145h/MRI/rsfmri
+features_manifest: data/features_manifest_v2.csv
+tables:
+  - data/npiq_cohort_adni.csv    # npiq_sev_total, clinical and T1 columns, site
+id_column: subject_id
+feature_column: fc_path
+edge_mask: dropped_parcels
+exclude_column: excluded_qc
+require_columns: [npiq_sev_total]

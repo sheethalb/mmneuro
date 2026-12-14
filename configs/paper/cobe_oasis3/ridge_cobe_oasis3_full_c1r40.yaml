@@ -1,0 +1,7 @@
+# FC-only tuned ridge, mirror of configs/paper/adni_kfold/ridge_tuned.yaml on OASIS-3 (no ADAS-Cog13: MMSE, CDR-SB).
+dataset:  {file: configs/datasets/oasis3_cobe.yaml, features_manifest: "data/features_manifest_cobe_oasis3_full_c1r40_combat_fold{fold}.csv", append_mask: true, dtype: float32}
+model:    {type: ridge_val}
+task:     {type: regression, targets: [mmse_mmscore, cdr_cdrsb]}
+protocol: {type: kfold, splits: "splits/split_cv_oasis3_fold{fold}.csv"}
+stats:    []
+output_dir: work_dirs/paper/cobe_oasis3/ridge_cobe_oasis3_full_c1r40
