@@ -57,8 +57,19 @@ def corrected_resampled_ttest(diffs, n_test, n_train, alternative="two-sided"):
     mean_d = d.mean()
     var_d = d.var(ddof=1)
     if var_d == 0:
-        # Identical across every split: no evidence of a difference to test.
-        return (0.0, 1.0, J - 1) if mean_d == 0 else (float("inf"), 0.0, J - 1)
+        # Identical across every split: the t statistic is +-inf (or undefined at 0). The p-value
+        # follows the direction of the alternative: a constant difference against the
+        # alternative's direction is no evidence for it (p=1), never p=0.
+        if mean_d == 0:
+            return 0.0, 1.0, J - 1
+        t = float(np.sign(mean_d) * np.inf)
+        if alternative == "two-sided":
+            return t, 0.0, J - 1
+        if alternative == "greater":
+            return t, (0.0 if mean_d > 0 else 1.0), J - 1
+        if alternative == "less":
+            return t, (0.0 if mean_d < 0 else 1.0), J - 1
+        raise ValueError(f"unknown alternative {alternative!r}")
 
     var_corrected = var_d * (1.0 / J + n_test / n_train)
     t = mean_d / np.sqrt(var_corrected)
@@ -121,6 +132,9 @@ def permutation_test(y_true, y_pred, metric_fn=None, n_permutations=10000,
             return stats.spearmanr(a, b).statistic
 
     observed = float(metric_fn(y_true, y_pred))
+    if not np.isfinite(observed):
+        raise ValueError(f"permutation test: the observed statistic is {observed} (constant predictions "
+                         f"or targets?); a p-value is undefined")
     rng = np.random.default_rng(seed)
 
     if groups is not None:
@@ -137,6 +151,10 @@ def permutation_test(y_true, y_pred, metric_fn=None, n_permutations=10000,
                 shuffled[idx] = rng.permutation(y_pred[idx])
         null[i] = metric_fn(y_true, shuffled)
 
+    n_nonfinite = int((~np.isfinite(null)).sum())
+    if n_nonfinite:
+        raise ValueError(f"permutation test: {n_nonfinite} of {n_permutations} null statistics are not "
+                         f"finite; the p-value would be biased")
     if alternative == "greater":
         hits = int((null >= observed).sum())
     elif alternative == "two-sided":
@@ -237,10 +255,12 @@ def random_effects_summary(estimates, variances):
     }
 
 
-def bootstrap_ci(y_true, y_pred, metric_fn=None, n_bootstrap=1000, ci=0.95, seed=0):
+def bootstrap_ci(y_true, y_pred, metric_fn=None, n_bootstrap=1000, ci=0.95, seed=0, return_n_valid=False):
     """Percentile bootstrap CI via subject-index resampling (with
     replacement). `metric_fn(y_true, y_pred) -> float`; defaults to R^2.
-    Returns (point_estimate, lower, upper).
+    Returns (point_estimate, lower, upper), plus the number of finite resamples if
+    `return_n_valid`. Undefined resamples (e.g. a draw with constant y_true) are dropped; if fewer
+    than half remain, the interval is NaN (not assessable).
 
     Validated 2026-08-08 against sota/runs_faithful/cpm_full/test_predictions.csv
     (real n=770): the point estimate matches the published R^2=0.043617 exactly,
@@ -264,6 +284,10 @@ def bootstrap_ci(y_true, y_pred, metric_fn=None, n_bootstrap=1000, ci=0.95, seed
     for b in range(n_bootstrap):
         idx = rng.integers(0, n, size=n)
         boot_vals[b] = metric_fn(y_true[idx], y_pred[idx])
-    alpha = (1 - ci) / 2
-    lower, upper = np.percentile(boot_vals, [100 * alpha, 100 * (1 - alpha)])
-    return point, lower, upper
+    valid = boot_vals[np.isfinite(boot_vals)]
+    if len(valid) < max(1, n_bootstrap // 2):
+        lower = upper = float("nan")
+    else:
+        alpha = (1 - ci) / 2
+        lower, upper = np.percentile(valid, [100 * alpha, 100 * (1 - alpha)])
+    return (point, lower, upper, int(len(valid))) if return_n_valid else (point, lower, upper)

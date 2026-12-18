@@ -45,7 +45,12 @@ def stratified_metrics(predictions, task, by, bins=None, labels=None, names=None
     if by not in df.columns:
         if covariates is None or by not in covariates.columns:
             raise KeyError(f"stratify column {by!r} is in neither the predictions nor the covariates")
-        df = df.merge(covariates[[id_column, by]].drop_duplicates(id_column), on=id_column, how="left")
+        cov = covariates[[id_column, by]].drop_duplicates()
+        conflict = cov[id_column][cov[id_column].duplicated()]
+        if len(conflict):
+            raise ValueError(f"covariates give {id_column} {conflict.head(3).tolist()} more than one "
+                             f"{by!r} value")
+        df = df.merge(cov, on=id_column, how="left")
     df["stratum"] = assign_strata(df[by].to_numpy(), bins=bins, labels=labels, names=names).to_numpy()
     pm = task.primary_metric
     rows = []

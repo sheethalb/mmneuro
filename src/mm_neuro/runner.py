@@ -97,7 +97,10 @@ def extract_features(cfg, data, split, cache):
             ext.fit([rows[i] for i in fit_idx])
             blocks.append(np.stack([ext.transform_checked(r) for r in rows]))
         else:
-            key = (k, tuple(data.ids))
+            # keyed by the subjects AND the values of the columns the extractor reads, so a later
+            # split whose metadata differ for the same subjects is not served stale features
+            src = data.meta[[c for c in ext.requires if c in data.meta.columns]]
+            key = (k, tuple(data.ids), int(pd.util.hash_pandas_object(src, index=False).sum()))
             if key not in cache:
                 cache[key] = np.stack([ext.transform_checked(r) for r in rows])
             blocks.append(cache[key])
@@ -123,6 +126,9 @@ def split_features(cfg, dataset, data, split, cache):
     train_mask = np.zeros(len(X), bool)
     train_mask[split.train] = True
     X = np.asarray(build("harmonizer", cfg["harmonizer"]).fit_transform(X, data.meta, train_mask))
+    if np.isinf(X).any():
+        raise ValueError(f"{split.name}: {int(np.isinf(X).sum())} infinite feature values after "
+                         f"harmonization; NaN marks an expected missing edge, infinity is an error")
     if n_own:
         X = np.hstack([dataset.clean(X[:, :n_own], data.meta), X[:, n_own:]])
     X = np.nan_to_num(X, nan=0.0)
@@ -131,11 +137,27 @@ def split_features(cfg, dataset, data, split, cache):
     return X
 
 
-def predict_all(cfg, dataset, task, protocol, log):
+RESERVED = ("target", "group", "level", "split", "subject_id", "y_true", "y_pred", "seed")
+
+
+def selection_of(model):
+    """What the model chose on the validation set: its `selected` dict, else its selected_* attributes."""
+    sel = getattr(model, "selected", None)
+    if sel:
+        return dict(sel)
+    return {k[len("selected_"):]: v for k, v in vars(model).items() if k.startswith("selected_")}
+
+
+def predict_all(cfg, dataset, task, protocol, log, selections=None):
+    """Test predictions for every split. If `selections` is a list, one record per fitted model
+    (split, target(s), chosen settings) is appended to it."""
     columns = list(build("harmonizer", cfg["harmonizer"]).required_columns)
     for fcfg in cfg["features"]:
         columns += list(build("feature", fcfg).requires)
     strat_cols = [s["column"] for s in cfg["stratify"]]
+    clash = [c for c in strat_cols if c in RESERVED]
+    if clash:
+        raise ValueError(f"stratify column(s) {clash} clash with prediction columns {RESERVED}")
     columns += strat_cols
     rows, cache = [], {}
     for targets in task.target_groups():
@@ -153,19 +175,23 @@ def predict_all(cfg, dataset, task, protocol, log):
                 model = build("model", cfg["model"])
                 model.fit(X[tr], data.Y[tr], None if va is None else X[va], None if va is None else data.Y[va])
                 preds = np.asarray(model.predict(X[te])).reshape(len(te), len(targets))
-                if getattr(model, "selected", None):
-                    selected["all targets"] = model.selected
+                if selection_of(model):
+                    selected["all targets"] = selection_of(model)
             for j, target in enumerate(targets):
                 if preds is None:
                     model = build("model", cfg["model"])
                     model.fit(X[tr], data.Y[tr, j], None if va is None else X[va],
                               None if va is None else data.Y[va, j])
-                    if getattr(model, "selected", None):
-                        selected[target] = model.selected
+                    if selection_of(model):
+                        selected[target] = selection_of(model)
                 y_hat = model.predict(X[te]) if preds is None else preds[:, j]
                 for sid, yt, yp, st in zip(data.ids[te], data.Y[te, j], y_hat, strata):
                     rows.append({"target": target, "group": split.group, "level": split.level,
                                  "split": split.name, "subject_id": sid, "y_true": yt, "y_pred": yp, **st})
+            if selections is not None:
+                for tgt, sel in selected.items():
+                    selections.append({"split": split.name, "group": split.group, "level": split.level,
+                                       "target": tgt, "seed": cfg["model"].get("seed"), **sel})
             log.info(f"{split.name}: train={len(tr)} (harmonizer/features: {len(split.train)}) "
                      f"val={0 if va is None else len(va)} test={len(te)}"
                      + (f" selected {selected}" if selected else ""))
@@ -204,6 +230,10 @@ def summarize(per_group, predictions, stat_names):
                     "n_groups": int(gl[m].count())}
                 for m in metric_cols}
         pt = predictions[predictions["target"] == target]
+        if stat_names and pt["subject_id"].duplicated().any():
+            raise ValueError(f"{target}: pooled stats {[_stat_spec(e)[0] for e in stat_names]} need one "
+                             f"out-of-fold prediction per subject, but {int(pt['subject_id'].duplicated().sum())} "
+                             f"subjects repeat (levels, draws or overlapping folds); analyse per level instead")
         for entry in stat_names:
             name, params = _stat_spec(entry)
             out.setdefault("stats", {})[name] = STATS[name](pt["y_true"].to_numpy(float), pt["y_pred"].to_numpy(float), **params)
@@ -235,15 +265,16 @@ def run(config_path):
     seeds = cfg.get("seeds")
     if seeds and (cfg["stats"] or cfg["stratify"]):
         raise ValueError("stats and stratify pool predictions, which `seeds:` would mix across seeds")
+    selections = []
     if seeds:
         parts = []
         for s in seeds:
             log.info(f"seed {s}")
             cfg["model"]["seed"] = s
-            parts.append(predict_all(cfg, dataset, task, protocol, log).assign(seed=s))
+            parts.append(predict_all(cfg, dataset, task, protocol, log, selections).assign(seed=s))
         predictions = pd.concat(parts, ignore_index=True)
     else:
-        predictions = predict_all(cfg, dataset, task, protocol, log)
+        predictions = predict_all(cfg, dataset, task, protocol, log, selections)
     per_group = score(predictions, task)
     stratified = stratify_all(predictions, task, cfg["stratify"])
     summary = {"targets": summarize(per_group, predictions, cfg["stats"]),
@@ -252,7 +283,8 @@ def run(config_path):
         pm = task.primary_metric
         summary["strata"] = [{k: r[k] for k in ("by", "target", "stratum", "n", "too_small", pm) if k in r}
                              for r in stratified.to_dict("records")]
-    write_outputs(cfg, predictions, per_group, summary, cfg["output_dir"], stratified=stratified)
+    write_outputs(cfg, predictions, per_group, summary, cfg["output_dir"], stratified=stratified,
+                  selection=pd.DataFrame(selections))
     outputs = {"predictions": predictions, "per_group": per_group, "stratified": stratified}
     for name in cfg["figures"]:
         for path in FIGURES[name](outputs, task, cfg["fig_dir"]):

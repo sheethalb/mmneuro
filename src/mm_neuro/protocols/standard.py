@@ -12,6 +12,7 @@ import pandas as pd
 from sklearn.model_selection import KFold as SKKFold
 from sklearn.model_selection import train_test_split
 
+from mm_neuro.datasets.manifest import read_table
 from mm_neuro.protocols.base import Protocol, Split, has_targets
 from mm_neuro.registry import register
 
@@ -56,7 +57,7 @@ class KFold(Protocol):
                 label = dict(zip(data.ids, data.meta[self.split_column]))
             else:
                 path = dataset.resolve(self.splits_template.format(fold=k))
-                sp = pd.read_csv(path)
+                sp = read_table(path, dataset.id_column)
                 _check_split_labels(sp[self.split_column], sp[dataset.id_column], path)
                 label = dict(zip(sp[dataset.id_column], sp[self.split_column]))
             lab = np.array([label.get(i) for i in data.ids], dtype=object)
@@ -119,15 +120,33 @@ class LeaveOneSiteOut(Protocol):
             yield data, Split(name=str(site), group=str(site), train=tr, val=va, test=te)
 
 
-def stratified_subsample(labels, target_n, seed=0):
-    """Draw about target_n subjects keeping label proportions (copied from rsfmri
-    fc_repro_harness/eval/power_curve.py, same rng calls and rounding)."""
+def _exact_allocation(counts, target_n):
+    """Largest-remainder allocation of target_n over strata of size `counts` (sums to target_n)."""
+    quota = np.asarray(counts, float) / np.sum(counts) * target_n
+    n = np.floor(quota).astype(int)
+    for i in np.argsort(-(quota - n), kind="stable")[: target_n - n.sum()]:
+        n[i] += 1
+    return n
+
+
+def stratified_subsample(labels, target_n, seed=0, allocation="rounded"):
+    """Draw target_n subjects keeping label proportions (copied from rsfmri
+    fc_repro_harness/eval/power_curve.py, same rng calls and rounding).
+    allocation "rounded" (default, reproduces rsfmri): each stratum rounded on its own, so the
+    total can differ from target_n by one or two (e.g. 60 for 59 in three equal strata); the
+    achieved n is the `n` column of per_group_metrics.csv. "exact": largest remainder, sums to
+    target_n."""
     rng = np.random.default_rng(seed)
     idx_all = np.arange(len(labels))
     chosen = []
-    for lab in np.unique(labels):
+    labs = np.unique(labels)
+    if allocation == "exact":
+        exact = dict(zip(labs, _exact_allocation([np.sum(labels == l) for l in labs], target_n)))
+    elif allocation != "rounded":
+        raise ValueError(f"allocation must be 'rounded' or 'exact', got {allocation!r}")
+    for lab in labs:
         idx_lab = idx_all[labels == lab]
-        n_lab = max(1, round(len(idx_lab) / len(labels) * target_n))
+        n_lab = exact[lab] if allocation == "exact" else max(1, round(len(idx_lab) / len(labels) * target_n))
         chosen.extend(rng.choice(idx_lab, size=min(n_lab, len(idx_lab)), replace=False))
     return np.array(sorted(chosen))
 
@@ -140,8 +159,9 @@ class PowerCurve(Protocol):
     is N."""
 
     def __init__(self, n_list, stratify_column="diagnosis", n_bootstrap_max=20, n_bootstrap_min=3,
-                 loocv_max_n=150, kfold_k=5, base_seed=0):
+                 loocv_max_n=150, kfold_k=5, base_seed=0, allocation="rounded"):
         self.n_list = list(n_list)
+        self.allocation = allocation
         self.stratify_column = stratify_column
         self.n_bootstrap_max = n_bootstrap_max
         self.n_bootstrap_min = n_bootstrap_min
@@ -165,7 +185,7 @@ class PowerCurve(Protocol):
         for n in self.n_list:
             for d in range(self.n_draws_for(n)):
                 seed = self.base_seed * 1000 + d
-                idx = avail[stratified_subsample(labels, n, seed=seed)]
+                idx = avail[stratified_subsample(labels, n, seed=seed, allocation=self.allocation)]
                 group = f"N{n}_draw{d}"
                 if n <= self.loocv_max_n:
                     for i in range(len(idx)):

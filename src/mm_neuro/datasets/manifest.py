@@ -15,11 +15,36 @@ from mm_neuro.datasets.base import Data, Dataset
 from mm_neuro.registry import register
 
 
+def read_table(path, id_column="subject_id", **kw):
+    """pd.read_csv with the subject ID and dropped-parcel columns kept as text, so IDs such as
+    001 keep their leading zeros and a manifest whose only drops are single parcels ("2") is not
+    read as numbers."""
+    return pd.read_csv(path, dtype={id_column: str, "dropped_parcel_ids": str}, **kw)
+
+
 def parse_dropped_ids(field):
-    """Comma-separated 1-indexed parcel IDs -> list[int] (from rsfmri pipeline/dataset.py)."""
-    if not isinstance(field, str) or not field:
+    """Comma-separated 1-indexed parcel IDs -> list[int] (from rsfmri pipeline/dataset.py).
+    Missing (None/NaN/empty) means no drops; an integral number is one parcel ID; anything that
+    is not a whole number raises."""
+    if field is None or (isinstance(field, float) and np.isnan(field)):
         return []
-    return [int(x) for x in field.split(",") if x]
+    if isinstance(field, (int, np.integer)) and not isinstance(field, bool):
+        return [int(field)]
+    if isinstance(field, (float, np.floating)):
+        if not float(field).is_integer():
+            raise ValueError(f"dropped_parcel_ids: {field!r} is not a whole parcel ID")
+        return [int(field)]
+    if not isinstance(field, str):
+        raise ValueError(f"dropped_parcel_ids: cannot parse {field!r}")
+    out = []
+    for x in field.split(","):
+        x = x.strip()
+        if not x:
+            continue
+        if not x.isdigit():
+            raise ValueError(f"dropped_parcel_ids: {x!r} in {field!r} is not a whole parcel ID")
+        out.append(int(x))
+    return out
 
 
 def edge_validity_mask(dropped_parcel_ids, n_rois=200):
@@ -27,8 +52,9 @@ def edge_validity_mask(dropped_parcel_ids, n_rois=200):
     (from rsfmri pipeline/features.py)."""
     valid_parcel = np.ones(n_rois, dtype=bool)
     for pid in dropped_parcel_ids:
-        if 1 <= pid <= n_rois:
-            valid_parcel[pid - 1] = False
+        if not 1 <= pid <= n_rois:
+            raise ValueError(f"dropped parcel ID {pid} is outside 1..{n_rois}")
+        valid_parcel[pid - 1] = False
     iu = np.triu_indices(n_rois, k=1)
     return valid_parcel[iu[0]] & valid_parcel[iu[1]]
 
@@ -108,7 +134,7 @@ class ManifestDataset(Dataset):
     def table(self, fold=None):
         """The merged per-subject table (before loading feature vectors)."""
         path = self.resolve(self.features_manifest.format(fold=fold))
-        df = pd.read_csv(path)
+        df = read_table(path, self.id_column)
         check_unique_ids(df, self.id_column, path)
         if self.exclude_column and self.exclude_column in df.columns:
             df = df[~df[self.exclude_column].fillna(False).astype(bool)].reset_index(drop=True)
@@ -124,7 +150,7 @@ class ManifestDataset(Dataset):
         for t in self.tables:
             if not needed:
                 break
-            tab = pd.read_csv(self.resolve(t))
+            tab = read_table(self.resolve(t), self.id_column)
             cols = [c for c in needed if c in tab.columns]
             if cols:
                 check_unique_ids(tab, self.id_column, self.resolve(t))
@@ -141,7 +167,7 @@ class ManifestDataset(Dataset):
             df = df.dropna(subset=self.require_columns).reset_index(drop=True)
         check_unique_ids(df, self.id_column, "merged subject table")
         if self.order_by_table:
-            first = pd.read_csv(self.resolve(self.tables[0]), usecols=[self.id_column])[self.id_column]
+            first = read_table(self.resolve(self.tables[0]), self.id_column, usecols=[self.id_column])[self.id_column]
             rank = {sid: i for i, sid in enumerate(first)}
             df = df.iloc[np.argsort([rank[s] for s in df[self.id_column]], kind="stable")].reset_index(drop=True)
 
@@ -153,7 +179,11 @@ class ManifestDataset(Dataset):
     def clean(self, X, meta):
         """NaN -> 0, then (edge_mask: dropped_parcels) zero every edge touching a dropped parcel;
         with append_mask, the mask itself is appended as extra columns."""
-        X = np.nan_to_num(np.asarray(X, dtype=self.dtype), nan=0.0)
+        X = np.asarray(X, dtype=self.dtype)
+        if np.isinf(X).any():
+            raise ValueError(f"{int(np.isinf(X).sum())} infinite feature values; NaN marks an expected "
+                             f"missing edge, infinity is an error upstream")
+        X = np.nan_to_num(X, nan=0.0)
         if self.edge_mask == "none":
             return X
         n_rois = n_rois_from_edges(X.shape[1])

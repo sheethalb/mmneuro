@@ -43,6 +43,9 @@ ABSENT = "a_effect_absent"
 INFLATED = "b_present_but_inflated"
 NOT_FAITHFUL = "c_not_a_faithful_reproduction"
 CONSISTENT = "d_consistent_with_claim"
+LARGER_THAN_CLAIMED = "e_present_larger_than_claimed"
+OPPOSITE_SIGN = "f_opposite_sign"
+NOT_ASSESSABLE = "g_interval_not_assessable"
 
 
 def _r2(y_true, y_pred):
@@ -99,13 +102,16 @@ def ci_test(y_true, y_pred, claim, n_bootstrap=1000, ci=0.95, seed=0):
     y_true = np.asarray(y_true, dtype=float)
     y_pred = np.asarray(y_pred, dtype=float)
     fn = metric_fn_for(claim["metric"])
-    point, lo, hi = bootstrap_ci(y_true, y_pred, metric_fn=fn, n_bootstrap=n_bootstrap,
-                                 ci=ci, seed=seed)
+    point, lo, hi, n_valid = bootstrap_ci(y_true, y_pred, metric_fn=fn, n_bootstrap=n_bootstrap,
+                                          ci=ci, seed=seed, return_n_valid=True)
+    assessable = bool(np.isfinite(lo) and np.isfinite(hi))
     return {
         "large_N_estimate": float(point),
         "CI_low": float(lo),
         "CI_high": float(hi),
-        "claim_in_ci": bool(lo <= claim["value"] <= hi),
+        "assessable": assessable,
+        "n_valid_resamples": n_valid,
+        "claim_in_ci": bool(lo <= claim["value"] <= hi) if assessable else None,
         "n": int(len(y_true)),
         "oos_r2": float(_r2(y_true, y_pred)),
     }
@@ -211,11 +217,21 @@ def classify_verdict(claim, ci_result, st_rejects=None):
     """
     if not claim["faithful"]:
         return NOT_FAITHFUL
-    est = ci_result["large_N_estimate"]
-    if not significantly_positive(est, ci_result["CI_low"], ci_result["CI_high"]):
+    lo, hi = ci_result["CI_low"], ci_result["CI_high"]
+    if not (np.isfinite(lo) and np.isfinite(hi)):
+        return NOT_ASSESSABLE
+    if hi < 0:
+        return OPPOSITE_SIGN
+    if lo <= 0:
+        # The CI includes zero: no evidence of an effect. This is inconclusive, not proof that
+        # the effect is absent; the label is kept for compatibility with earlier outputs.
         return ABSENT
-    if not ci_result["claim_in_ci"]:
+    # the claimed value decides the direction: above the interval is inflation, below it means
+    # our estimate is larger than claimed (previously both were labelled inflated)
+    if claim["value"] > hi:
         return INFLATED
+    if claim["value"] < lo:
+        return LARGER_THAN_CLAIMED
     return CONSISTENT
 
 

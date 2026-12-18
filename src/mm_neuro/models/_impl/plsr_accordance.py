@@ -25,6 +25,9 @@ def fit_plsr(X_train, y_train, X_val, y_val, max_components=10):
         r2 = 1 - ss_res / ss_tot if ss_tot > 0 else -np.inf
         if r2 > best_r2:
             best_r2, best_model, best_n = r2, model, n
+    if best_model is None:
+        raise ValueError("PLSR: no n_components gave a finite validation R^2 (constant validation "
+                         "target, or too few training subjects/features)")
     return best_model, best_n
 
 
