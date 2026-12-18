@@ -37,7 +37,10 @@ class OneHot(FeatureExtractor):
     fit on. With `fit_on: train_val` (set below) the runner fits it on training plus validation
     subjects, never test. A category with no rows in the fitted set gets no column; rsfmri's
     scripts kept such columns, but they are all-zero in training, so ridge/logistic give them zero
-    weight and predictions are unchanged."""
+    weight and predictions are unchanged.
+    The default `fit_on: train_val` is the one exception to the training-only rule: validation
+    subjects' categories are seen (never their targets, never test subjects). Set `fit_on: train`
+    for strict model selection."""
 
     def __init__(self, column, fit_on="train_val", **cfg):
         super().__init__(cfg)

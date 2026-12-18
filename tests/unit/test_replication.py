@@ -124,8 +124,8 @@ def test_verdict_rule():
     The rule keys on the CI test, not small telescopes -- see classify_verdict's
     docstring for the CPM case that forced that distinction.
     """
-    faithful = {"faithful": True}
-    not_faithful = {"faithful": False}
+    faithful = {"faithful": True, "value": 0.49}  # claimed value (Lin et al. 2018 CPM rho)
+    not_faithful = {"faithful": False, "value": 0.49}
 
     # Real effect, but the claimed value sits outside the CI => inflated.
     inflated = {"large_N_estimate": 0.30, "CI_low": 0.22, "CI_high": 0.38, "claim_in_ci": False}

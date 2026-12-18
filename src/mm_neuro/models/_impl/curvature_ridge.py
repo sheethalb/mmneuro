@@ -41,6 +41,8 @@ def fit_ridge(X_train, y_train, X_val, y_val, alpha_grid=ALPHA_GRID):
         r2 = 1 - ss_res / ss_tot if ss_tot > 0 else -np.inf
         if r2 > best_r2:
             best_r2, best_model, best_alpha = r2, model, alpha
+    if best_model is None:
+        raise ValueError("curvature ridge: no alpha gave a finite validation R^2 (constant validation target?)")
     return scaler, best_model, best_alpha
 
 

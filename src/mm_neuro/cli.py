@@ -59,8 +59,8 @@ def cmd_check(args):
 def cmd_stratify(args):
     with open(os.path.join(args.run_dir, "config.yaml")) as fh:
         task = build("task", yaml.safe_load(fh)["task"])
-    preds = pd.read_csv(os.path.join(args.run_dir, "predictions.csv"))
-    cov = pd.read_csv(args.covariates) if args.covariates else None
+    preds = pd.read_csv(os.path.join(args.run_dir, "predictions.csv"), dtype={"subject_id": str})
+    cov = pd.read_csv(args.covariates, dtype={"subject_id": str}) if args.covariates else None
     out = stratified_metrics(preds, task, by=args.by, bins=args.bins, labels=args.labels,
                              covariates=cov, min_n=args.min_n)
     path = os.path.join(args.run_dir, f"stratified_by_{args.by}.csv")

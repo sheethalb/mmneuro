@@ -90,7 +90,7 @@ If you use mm-neuro in your research, please cite:
   author  = {Bhat, Sheethal},
   title   = {mm-neuro},
   year    = {2026},
-  version = {0.1.2},
+  version = {0.1.3},
   url     = {https://github.com/sheethalb/mmneuro}
 }
 ```

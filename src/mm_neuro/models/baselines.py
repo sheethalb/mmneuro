@@ -34,6 +34,8 @@ class RidgeVal(Model):
 
     def fit(self, X_train, y_train, X_val=None, y_val=None):
         grid = self.cfg.get("alpha_grid") or list(np.logspace(-3, 5, 30))
+        if X_val is None or y_val is None or len(y_val) == 0:
+            raise ValueError("ridge_val selects alpha on validation subjects, but the split has none")
         best_a, best_v = None, -np.inf
         for a in grid:
             v_pred = Ridge(alpha=a).fit(X_train, y_train).predict(X_val)
@@ -42,6 +44,9 @@ class RidgeVal(Model):
             v = float(np.mean(1 - ss_res / np.where(ss_tot == 0, np.nan, ss_tot)))
             if v > best_v:
                 best_v, best_a = v, a
+        if best_a is None:
+            raise ValueError("ridge_val: no alpha gave a finite mean validation R^2 (a target is constant "
+                             "on the validation subjects)")
         self.selected_alpha = best_a
         self.state = Ridge(alpha=best_a).fit(X_train, y_train)
         return self
