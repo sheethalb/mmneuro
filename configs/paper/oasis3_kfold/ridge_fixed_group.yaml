@@ -1,0 +1,16 @@
+# OASIS-3 within-cohort mirror of configs/paper/adni_kfold/ridge_fixed_group.yaml (Paper 1, 2026-12-18): in-house
+# Schaefer-200 FC, per-fold ComBat (batch scanner, diagnosis protected; rsfmri job 4947308), same model.
+# Targets MMSE + CDR-SB (no ADAS-Cog13 in OASIS-3). No stats (fixed-prediction permutation dropped).
+dataset:
+  file: configs/datasets/oasis3_cobe.yaml
+  features_manifest: data/features_manifest_combat_oasis3_fold{fold}.csv
+  require_columns: [mmse_mmscore, cdr_cdrsb]
+  append_mask: true
+  dtype: float32
+model: {type: ridge_fixed, alpha: 1.0}
+task:
+  type: regression
+  targets: [mmse_mmscore, cdr_cdrsb]
+protocol: {type: kfold, splits: 'splits/split_cv_oasis3_fold{fold}.csv'}
+stats: []
+output_dir: work_dirs/paper/oasis3_kfold/ridge_fixed_group

@@ -1,0 +1,15 @@
+# OASIS-3 within-cohort mirror of configs/paper/adni_kfold/plsr_accordance.yaml (Paper 1, 2026-12-18): in-house
+# accordance/discordance FC (ADNI builder, evidence/oasis3/build_accordance_oasis3.py), per-fold ComBat
+# (batch scanner, diagnosis protected), same model. Targets MMSE + CDR-SB. No stats.
+dataset:
+  file: configs/datasets/oasis3_cobe.yaml
+  features_manifest: data/features_manifest_accordance_combat_oasis3_fold{fold}.csv
+  feature_column: acc_path
+  require_columns: [mmse_mmscore, cdr_cdrsb]
+model: {type: plsr}
+task:
+  type: regression
+  targets: [mmse_mmscore, cdr_cdrsb]
+protocol: {type: kfold, splits: 'splits/split_cv_oasis3_fold{fold}.csv'}
+stats: []
+output_dir: work_dirs/paper/oasis3_kfold/plsr_accordance
